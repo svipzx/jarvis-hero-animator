@@ -269,12 +269,12 @@ def render_animations(input_png, out_mp4, out_gif):
         "-i", "-",
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
         "-profile:v", "baseline", "-level", "3.1",
-        "-crf", "22", "-preset", "medium",
+        "-crf", "24", "-preset", "medium",
         "-movflags", "+faststart",
         out_mp4
     ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-    for _ in range(5):  # 5 ลูป x 2 วินาที = 10 วินาที
+    for _ in range(8):  # 8 ลูป x 2 วินาที = 16 วินาที
         for f_arr in frames_rgb:
             proc.stdin.write(f_arr.tobytes())
     proc.stdin.close()
