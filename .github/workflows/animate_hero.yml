@@ -1,0 +1,86 @@
+name: Animate Hero of the Week
+
+on:
+  workflow_dispatch:
+    inputs:
+      png_url:
+        description: 'Public URL of 1:1 PNG Poster'
+        required: true
+        type: string
+      job_id:
+        description: 'Unique Job ID (e.g. hero_2026W49_123456)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install pillow numpy opencv-python-headless requests
+
+      - name: Render MP4 and GIF
+        env:
+          PNG_URL: ${{ github.event.inputs.png_url }}
+          JOB_ID: ${{ github.event.inputs.job_id }}
+        run: python animate_hero.py
+
+      - name: Clean old files and publish latest renders
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+        run: |
+          # เก็บไฟล์ย้อนหลังไม่เกิน 8 ไฟล์ล่าสุด (4 สัปดาห์) กัน Repo บวม
+          ls -t output/*.mp4 2>/dev/null | tail -n +5 | xargs -r rm -f
+          ls -t output/*.gif 2>/dev/null | tail -n +5 | xargs -r rm -f
+          git config user.name "JARVIS Animator Bot"
+          git config user.email "jarvis-bot@users.noreply.github.com"
+          git add -A output/
+          git commit -m "Render ${JOB_ID}" || true
+          git push origin main
+          echo "COMMIT_SHA=$(git rev-parse HEAD)" >> $GITHUB_ENV
+
+      - name: Notify Google Apps Script Callback
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+          GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL }}
+          GAS_CALLBACK_SECRET: ${{ secrets.GAS_CALLBACK_SECRET }}
+          REPO: ${{ github.repository }}
+        run: |
+          python - << 'EOF'
+          import os, time, requests
+
+          repo = os.environ["REPO"]
+          sha = os.environ["COMMIT_SHA"]
+          job_id = os.environ["JOB_ID"]
+          mp4_url = f"https://cdn.jsdelivr.net/gh/{repo}@{sha}/output/{job_id}.mp4"
+          gif_url = f"https://cdn.jsdelivr.net/gh/{repo}@{sha}/output/{job_id}.gif"
+
+          # อุ่นเครื่อง CDN ให้พร้อมเล่นใน LINE ทันที
+          for u in (mp4_url, gif_url):
+              try:
+                  requests.head(u, timeout=20)
+              except Exception:
+                  pass
+          time.sleep(2)
+
+          payload = {
+              "type": "JARVIS_HERO33D_ANIM_CALLBACK",
+              "secret": os.environ["GAS_CALLBACK_SECRET"],
+              "job_id": job_id,
+              "mp4_url": mp4_url,
+              "gif_url": gif_url
+          }
+          r = requests.post(os.environ["GAS_WEBAPP_URL"], json=payload, timeout=45)
+          print("GAS Callback HTTP:", r.status_code, r.text[:200])
+          EOF
