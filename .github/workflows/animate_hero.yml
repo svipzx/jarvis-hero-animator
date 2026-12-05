@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: '3.11'
 
-- name: Install dependencies
+      - name: Install dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
           pip install pillow numpy opencv-python-headless requests
@@ -42,7 +42,6 @@ jobs:
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
         run: |
-          # เก็บไฟล์ย้อนหลังไม่เกิน 8 ไฟล์ล่าสุด (4 สัปดาห์) กัน Repo บวม
           ls -t output/*.mp4 2>/dev/null | tail -n +5 | xargs -r rm -f
           ls -t output/*.gif 2>/dev/null | tail -n +5 | xargs -r rm -f
           git config user.name "JARVIS Animator Bot"
@@ -68,7 +67,6 @@ jobs:
           mp4_url = f"https://cdn.jsdelivr.net/gh/{repo}@{sha}/output/{job_id}.mp4"
           gif_url = f"https://cdn.jsdelivr.net/gh/{repo}@{sha}/output/{job_id}.gif"
 
-          # อุ่นเครื่อง CDN ให้พร้อมเล่นใน LINE ทันที
           for u in (mp4_url, gif_url):
               try:
                   requests.head(u, timeout=20)
