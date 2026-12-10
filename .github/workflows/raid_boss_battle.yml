@@ -13,25 +13,8 @@ on:
         description: "Boss Name"
         required: false
         default: "INFINITY ULTRON"
-      counter_msg:
-        description: "Boss Counter Message"
-        required: false
-        default: "BOSS COUNTER: SHIELD SHOCKWAVE!"
-      day_label:
-        description: "Day Label"
-        required: false
-        default: "DAY 1"
-      max_hp:
-        description: "Monthly Zone Target (Max HP)"
-        required: true
-      prev_hp:
-        description: "Previous Remaining HP"
-        required: true
-      damage:
-        description: "Yesterday Sales Damage"
-        required: true
-      new_hp:
-        description: "Current Remaining HP"
+      raid_stats:
+        description: "Packed stats: day_label|max_hp|prev_hp|damage|new_hp|counter_msg"
         required: true
       top3:
         description: "Top 3 Damage Branches"
@@ -64,24 +47,33 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-SemiBold.ttf" -o /tmp/fonts/Kanit-Reg.ttf
 
       - name: Render 5s HD Boss Raid MP4 + Preview JPG
+        env:
+          IN_BG_URL: ${{ inputs.bg_url }}
+          IN_BOSS_NAME: ${{ inputs.boss_name }}
+          IN_RAID_STATS: ${{ inputs.raid_stats }}
+          IN_TOP3: ${{ inputs.top3 }}
+          IN_JOB_ID: ${{ inputs.job_id }}
         run: |
           mkdir -p /tmp/raid_out
+          IFS='|' read -r DAY_LABEL MAX_HP PREV_HP DAMAGE NEW_HP COUNTER_MSG <<< "$IN_RAID_STATS"
           python3 scripts/render_raid_boss.py \
-            --bg-url "${{ inputs.bg_url }}" \
+            --bg-url "$IN_BG_URL" \
             --font-bold "/tmp/fonts/Kanit-Bold.ttf" \
             --font-reg "/tmp/fonts/Kanit-Reg.ttf" \
-            --boss-name "${{ inputs.boss_name }}" \
-            --counter-msg "${{ inputs.counter_msg }}" \
-            --day-label "${{ inputs.day_label }}" \
-            --max-hp "${{ inputs.max_hp }}" \
-            --prev-hp "${{ inputs.prev_hp }}" \
-            --damage "${{ inputs.damage }}" \
-            --new-hp "${{ inputs.new_hp }}" \
-            --top3 "${{ inputs.top3 }}" \
-            --out-mp4 "/tmp/raid_out/raid_${{ inputs.job_id }}.mp4" \
-            --out-preview "/tmp/raid_out/raid_${{ inputs.job_id }}_preview.jpg"
+            --boss-name "$IN_BOSS_NAME" \
+            --counter-msg "${COUNTER_MSG:-BOSS COUNTER: SHIELD SHOCKWAVE!}" \
+            --day-label "${DAY_LABEL:-DAY 1}" \
+            --max-hp "${MAX_HP:-6200000}" \
+            --prev-hp "${PREV_HP:-6200000}" \
+            --damage "${DAMAGE:-0}" \
+            --new-hp "${NEW_HP:-6200000}" \
+            --top3 "$IN_TOP3" \
+            --out-mp4 "/tmp/raid_out/raid_${IN_JOB_ID}.mp4" \
+            --out-preview "/tmp/raid_out/raid_${IN_JOB_ID}_preview.jpg"
 
       - name: Publish MP4 & Preview to raid-media branch
+        env:
+          IN_JOB_ID: ${{ inputs.job_id }}
         run: |
           git config user.name "JARVIS Boss Raid Bot"
           git config user.email "jarvis-bot@users.noreply.github.com"
@@ -92,28 +84,33 @@ jobs:
             git checkout --orphan raid-media
             git rm -rf . || true
           fi
-          cp "/tmp/raid_out/raid_${{ inputs.job_id }}.mp4" .
-          cp "/tmp/raid_out/raid_${{ inputs.job_id }}_preview.jpg" .
+          cp "/tmp/raid_out/raid_${IN_JOB_ID}.mp4" .
+          cp "/tmp/raid_out/raid_${IN_JOB_ID}_preview.jpg" .
           ls -1t raid_*.mp4 2>/dev/null | tail -n +11 | xargs -r rm -f
           ls -1t raid_*_preview.jpg 2>/dev/null | tail -n +11 | xargs -r rm -f
           git add -A
-          git commit -m "Raid Battle ${{ inputs.job_id }}" || true
+          git commit -m "Raid Battle ${IN_JOB_ID}" || true
           git push -u origin raid-media --force
           sleep 3
 
       - name: Notify GAS Webhook Callback
         env:
+          IN_JOB_ID: ${{ inputs.job_id }}
           CB_URL: ${{ inputs.callback_url || secrets.GAS_WEBHOOK_URL || secrets.WEBHOOK_URL }}
           CB_SECRET: ${{ secrets.CALLBACK_SECRET || 'EAST2_HERO_2026_OK' }}
         run: |
-          MP4_URL="https://raw.githubusercontent.com/${{ github.repository }}/raid-media/raid_${{ inputs.job_id }}.mp4"
-          PREV_URL="https://raw.githubusercontent.com/${{ github.repository }}/raid-media/raid_${{ inputs.job_id }}_preview.jpg"
-          curl -fsSL -X POST "$CB_URL" \
-            -H "Content-Type: application/json" \
-            -d "$(jq -n \
-              --arg type "JARVIS_BOSS_RAID_CALLBACK" \
-              --arg secret "$CB_SECRET" \
-              --arg job_id "${{ inputs.job_id }}" \
-              --arg mp4_url "$MP4_URL" \
-              --arg preview_url "$PREV_URL" \
-              '{type:$type, secret:$secret, job_id:$job_id, mp4_url:$mp4_url, preview_url:$preview_url}')"
+          MP4_URL="https://raw.githubusercontent.com/${{ github.repository }}/raid-media/raid_${IN_JOB_ID}.mp4"
+          PREV_URL="https://raw.githubusercontent.com/${{ github.repository }}/raid-media/raid_${IN_JOB_ID}_preview.jpg"
+          echo "MP4_URL=$MP4_URL"
+          echo "PREV_URL=$PREV_URL"
+          if [ -n "$CB_URL" ]; then
+            curl -fsSL -X POST "$CB_URL" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n \
+                --arg type "JARVIS_BOSS_RAID_CALLBACK" \
+                --arg secret "$CB_SECRET" \
+                --arg job_id "$IN_JOB_ID" \
+                --arg mp4_url "$MP4_URL" \
+                --arg preview_url "$PREV_URL" \
+                '{type:$type, secret:$secret, job_id:$job_id, mp4_url:$mp4_url, preview_url:$preview_url}')"
+          fi
