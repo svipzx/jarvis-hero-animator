@@ -1,0 +1,120 @@
+name: Render Daily Boss Raid Battle MP4
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Unique Job ID"
+        required: true
+      bg_url:
+        description: "Public Boss Background Image URL"
+        required: true
+      boss_name:
+        description: "Boss Name"
+        required: false
+        default: "INFINITY ULTRON"
+      counter_msg:
+        description: "Boss Counter Message"
+        required: false
+        default: "BOSS COUNTER: SHIELD SHOCKWAVE!"
+      day_label:
+        description: "Day Label"
+        required: false
+        default: "DAY 1"
+      max_hp:
+        description: "Monthly Zone Target (Max HP)"
+        required: true
+      prev_hp:
+        description: "Previous Remaining HP"
+        required: true
+      damage:
+        description: "Yesterday Sales Damage"
+        required: true
+      new_hp:
+        description: "Current Remaining HP"
+        required: true
+      top3:
+        description: "Top 3 Damage Branches"
+        required: false
+        default: "EAST II SQUAD"
+      callback_url:
+        description: "GAS Web App Callback URL"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  render-raid-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python & Pillow + FFmpeg
+        run: |
+          python3 -m pip install --upgrade pip pillow
+
+          which ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+|---|
+      - name: Download Thai Gaming Font (Kanit Bold & SemiBold)
+        run: |
+          mkdir -p /tmp/fonts
+          curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-ExtraBold.ttf" -o /tmp/fonts/Kanit-Bold.ttf
+          curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-SemiBold.ttf" -o /tmp/fonts/Kanit-Reg.ttf
+
+      - name: Render 5s HD Boss Raid MP4 + Preview JPG
+        run: |
+          mkdir -p /tmp/raid_out
+          python3 scripts/render_raid_boss.py \
+            --bg-url "${{ inputs.bg_url }}" \
+            --font-bold "/tmp/fonts/Kanit-Bold.ttf" \
+            --font-reg "/tmp/fonts/Kanit-Reg.ttf" \
+            --boss-name "${{ inputs.boss_name }}" \
+            --counter-msg "${{ inputs.counter_msg }}" \
+            --day-label "${{ inputs.day_label }}" \
+            --max-hp "${{ inputs.max_hp }}" \
+            --prev-hp "${{ inputs.prev_hp }}" \
+            --damage "${{ inputs.damage }}" \
+            --new-hp "${{ inputs.new_hp }}" \
+            --top3 "${{ inputs.top3 }}" \
+            --out-mp4 "/tmp/raid_out/raid_${{ inputs.job_id }}.mp4" \
+            --out-preview "/tmp/raid_out/raid_${{ inputs.job_id }}_preview.jpg"
+
+      - name: Publish MP4 & Preview to raid-media branch
+        run: |
+          git config user.name "JARVIS Boss Raid Bot"
+          git config user.email "jarvis-bot@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin raid-media; then
+            git fetch origin raid-media
+            git checkout -B raid-media origin/raid-media
+          else
+            git checkout --orphan raid-media
+            git rm -rf . || true
+          fi
+          cp "/tmp/raid_out/raid_${{ inputs.job_id }}.mp4" .
+          cp "/tmp/raid_out/raid_${{ inputs.job_id }}_preview.jpg" .
+          ls -1t raid_*.mp4 2>/dev/null | tail -n +11 | xargs -r rm -f
+          ls -1t raid_*_preview.jpg 2>/dev/null | tail -n +11 | xargs -r rm -f
+          git add -A
+          git commit -m "Raid Battle ${{ inputs.job_id }}" || true
+          git push -u origin raid-media --force
+          sleep 3
+
+      - name: Notify GAS Webhook Callback
+        env:
+          CB_URL: ${{ inputs.callback_url || secrets.GAS_WEBHOOK_URL || secrets.WEBHOOK_URL }}
+          CB_SECRET: ${{ secrets.CALLBACK_SECRET || 'EAST2_HERO_2026_OK' }}
+        run: |
+          MP4_URL="https://raw.githubusercontent.com/${{ github.repository }}/raid-media/raid_${{ inputs.job_id }}.mp4"
+          PREV_URL="https://raw.githubusercontent.com/${{ github.repository }}/raid-media/raid_${{ inputs.job_id }}_preview.jpg"
+          curl -fsSL -X POST "$CB_URL" \
+            -H "Content-Type: application/json" \
+            -d "$(jq -n \
+              --arg type "JARVIS_BOSS_RAID_CALLBACK" \
+              --arg secret "$CB_SECRET" \
+              --arg job_id "${{ inputs.job_id }}" \
+              --arg mp4_url "$MP4_URL" \
+              --arg preview_url "$PREV_URL" \
+              '{type:$type, secret:$secret, job_id:$job_id, mp4_url:$mp4_url, preview_url:$preview_url}')"
