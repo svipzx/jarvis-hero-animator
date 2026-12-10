@@ -55,9 +55,8 @@ jobs:
       - name: Setup Python & Pillow + FFmpeg
         run: |
           python3 -m pip install --upgrade pip pillow
-
           which ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-|---|
+
       - name: Download Thai Gaming Font (Kanit Bold & SemiBold)
         run: |
           mkdir -p /tmp/fonts
