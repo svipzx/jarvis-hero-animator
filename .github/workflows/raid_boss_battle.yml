@@ -14,7 +14,7 @@ on:
         required: false
         default: "INFINITY ULTRON"
       raid_stats:
-        description: "Packed stats: day_label|max_hp|prev_hp|damage|new_hp|counter_msg"
+        description: "Packed stats: day_label|max_hp|prev_hp|damage|new_hp|counter_msg[|media_mode[|intro_url]]"
         required: true
       top3:
         description: "Top 3 Damage Branches"
@@ -55,7 +55,7 @@ jobs:
           IN_JOB_ID: ${{ inputs.job_id }}
         run: |
           mkdir -p /tmp/raid_out
-          IFS='|' read -r DAY_LABEL MAX_HP PREV_HP DAMAGE NEW_HP COUNTER_MSG <<< "$IN_RAID_STATS"
+          IFS='|' read -r DAY_LABEL MAX_HP PREV_HP DAMAGE NEW_HP COUNTER_MSG MEDIA_MODE INTRO_URL <<< "$IN_RAID_STATS"
           python3 scripts/render_raid_boss.py \
             --bg-url "$IN_BG_URL" \
             --font-bold "/tmp/fonts/Kanit-Bold.ttf" \
@@ -68,6 +68,8 @@ jobs:
             --damage "${DAMAGE:-0}" \
             --new-hp "${NEW_HP:-6200000}" \
             --top3 "$IN_TOP3" \
+            --media-mode "${MEDIA_MODE:-NORMAL}" \
+            --intro-url "${INTRO_URL:-}" \
             --out-mp4 "/tmp/raid_out/raid_${IN_JOB_ID}.mp4" \
             --out-preview "/tmp/raid_out/raid_${IN_JOB_ID}_preview.jpg"
 
