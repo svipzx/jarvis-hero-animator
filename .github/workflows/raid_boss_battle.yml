@@ -7,7 +7,7 @@ on:
         description: "Unique Job ID"
         required: true
       bg_url:
-        description: "Public Boss Background Image URL"
+        description: "Public Boss Background Image or Video URL"
         required: true
       boss_name:
         description: "Boss Name"
@@ -46,7 +46,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-ExtraBold.ttf" -o /tmp/fonts/Kanit-Bold.ttf
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-SemiBold.ttf" -o /tmp/fonts/Kanit-Reg.ttf
 
-      - name: Render 5s HD Boss Raid MP4 + Preview JPG
+      - name: Render HD Boss Raid MP4 (5s/8s Cinema) + Preview JPG
         env:
           IN_BG_URL: ${{ inputs.bg_url }}
           IN_BOSS_NAME: ${{ inputs.boss_name }}
