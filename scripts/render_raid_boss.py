@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-J.A.R.V.I.S. EAST II — DAILY BOSS RAID BATTLE RENDERER V2.0 (1280x720 HD, 5.0s, 24 FPS)
+J.A.R.V.I.S. EAST II — DAILY BOSS RAID BATTLE RENDERER V2.2 (1280x720 HD, 24 FPS)
+Upgrades V2.2:
+  - Hybrid Phase 1 Cinematic Vision Intro (2.2s zoom-in, Mind Stone reticle lens flare, live day badge)
+  - Dynamic 5+5 Dialogue Pool for Red-Gold Vision (<25%) and White Vision Overdrive (<15%)
+  - Auto-fitting Thai dialogue rendering (fit_font) with speaker tags & smooth audio SFX transition
+  - Full backward-compatible support for images (.jpg/.png) & finisher videos (.mp4/.mov)
+  - Safe fallback to single-phase battle rendering if intro media fails to load
 """
 
 import argparse
+import glob
 import math
 import os
 import random
@@ -15,8 +22,52 @@ from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 
 W, H = 1280, 720
 FPS = 24
-DURATION = 5.0
-TOTAL_FRAMES = int(FPS * DURATION)
+BATTLE_DURATION = 5.0
+BATTLE_FRAMES = int(FPS * BATTLE_DURATION)
+INTRO_DURATION = 2.2
+INTRO_FRAMES = int(FPS * INTRO_DURATION)
+
+DIALOGUE_VISION25 = [
+    ("รับสัญญาณพลังสูงสุดจาก {TOP1} แล้วครับ", "J.A.R.V.I.S. เข้าสู่สนามรบ... เริ่มการโจมตี!"),
+    ("เกราะบอสเริ่มร้าวแล้ว เหลือเลือดแค่ {REMAIN}", "ส่งพลังยอดขาย East II อัดซ้ำให้เต็มแรง!"),
+    ("ดาเมจเมื่อวาน -{DMG} สะเทือนถึงแกนกลาง {BOSS}", "จังหวะนี้แหละ... รุมกระหน่ำอย่าให้บอสตั้งตัว!"),
+    ("{TOP1} เปิดทางทะลวงเกราะให้แล้วครับทุกสาขา", "ถึงคิวทั้งเขตผนึกกำลัง... ปิดเกมบอสตัวนี้กัน!"),
+    ("ระบบอาวุธออนไลน์ 100% — เป้าหมาย: {BOSS}", "โค้งสุดท้ายแล้ว East II... ลุยให้สุด!"),
+]
+
+DIALOGUE_VISION15 = [
+    ("แรงต้านเกินขีดจำกัด... ปลดล็อกร่าง OVERDRIVE!", "เหลือแค่ {REMAIN} ปิดฉากรับตั๋วกาชาทั้งเขต!"),
+    ("พลัง {TOP1} ปลุกร่างขาวตื่นเต็มพิกัด!", "สาขาไหนจะเป็นผู้ยิงนัดปิดเกม (Last Hit) เดือนนี้!"),
+    ("{BOSS} กำลังจนมุม เหลือเลือดอีกแค่ {REMAIN}!", "ใส่ให้หมดหน้าตัก... ปิดบัญชีมันวันนี้เลย!"),
+    ("สวนกลับแค่นี้หยุด East II ไม่ได้หรอกครับ!", "รับพลังปิดฉากเต็มกำลัง... บอสแตกแน่เดือนนี้!"),
+    ("ขีดจำกัดถูกทำลายแล้ว — WHITE VISION ออนไลน์!", "อีก {REMAIN} เท่านั้น... ตั๋วกาชาทั้งเขตอยู่ตรงหน้า!"),
+]
+
+
+def extract_top1_branch(top3_str):
+    if not top3_str or top3_str.strip() == "EAST II SQUAD":
+        return "ทีม East II"
+    first = top3_str.split("•")[0].strip()
+    if first.startswith("1."):
+        first = first[2:].strip()
+    if "(" in first:
+        first = first.split("(")[0].strip()
+    return first or "ทีม East II"
+
+
+def short_boss_name(boss_name):
+    if not boss_name:
+        return "BOSS"
+    return boss_name.split("•")[0].strip() or "BOSS"
+
+
+def fit_font(draw, text, font_path, max_width, start_size=30, min_size=18):
+    for sz in range(start_size, min_size - 1, -1):
+        f = load_font(font_path, sz)
+        bbox = draw.textbbox((0, 0), text, font=f)
+        if (bbox[2] - bbox[0]) <= max_width:
+            return f
+    return load_font(font_path, min_size)
 
 
 def ease_out_cubic(t):
@@ -162,12 +213,28 @@ def apply_rgb_glitch(img_rgb, shift_px=12, seed=0):
     return out
 
 
-def download_bg(bg_url, dest_path):
+def download_media(bg_url, dest_path):
     req = urllib.request.Request(bg_url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=45) as resp:
+    with urllib.request.urlopen(req, timeout=60) as resp:
         data = resp.read()
     with open(dest_path, "wb") as f:
         f.write(data)
+
+
+def is_video_file(path):
+    try:
+        with open(path, "rb") as f:
+            header = f.read(16)
+            if len(header) >= 8 and header[4:8] in [b"ftyp", b"moov", b"wide"]:
+                return True
+            if header.startswith(b"\x1a\x45\xdf\xa3"):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def load_bg_image(dest_path, bias_y=0.5):
     img = Image.open(dest_path).convert("RGB")
     iw, ih = img.size
     target_ratio = W / H
@@ -178,14 +245,29 @@ def download_bg(bg_url, dest_path):
         img = img.crop((left, 0, left + nw, ih))
     elif cur_ratio < target_ratio:
         nh = int(iw / target_ratio)
-        top = (ih - nh) // 2
+        top = max(0, min(ih - nh, int((ih - nh) * bias_y)))
         img = img.crop((0, top, iw, top + nh))
     return img.resize((W, H), Image.Resampling.LANCZOS)
+
+
+def has_audio_stream(video_path):
+    try:
+        res = subprocess.run([
+            "ffprobe", "-v", "error",
+            "-select_streams", "a:0",
+            "-show_entries", "stream=codec_name",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            video_path,
+        ], capture_output=True, text=True)
+        return bool(res.stdout.strip())
+    except Exception:
+        return False
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bg-url", required=True)
+    ap.add_argument("--intro-url", default="")
     ap.add_argument("--font-bold", required=True)
     ap.add_argument("--font-reg", required=True)
     ap.add_argument("--boss-name", default="INFINITY ULTRON")
@@ -196,9 +278,16 @@ def main():
     ap.add_argument("--damage", type=float, required=True)
     ap.add_argument("--new-hp", type=float, required=True)
     ap.add_argument("--top3", default="EAST II SQUAD")
+    ap.add_argument("--media-mode", default="NORMAL")
     ap.add_argument("--out-mp4", required=True)
     ap.add_argument("--out-preview", required=True)
     args = ap.parse_args()
+
+    media_mode = (args.media_mode or "NORMAL").strip().upper()
+    is_vision25 = media_mode in ("VISION25", "VISION25_INTRO")
+    is_vision15 = media_mode in ("VISION15", "VISION15_INTRO")
+    is_vision_mode = is_vision25 or is_vision15
+    want_intro = media_mode in ("VISION25_INTRO", "VISION15_INTRO") and bool((args.intro_url or "").strip())
 
     max_hp = max(1.0, args.max_hp)
     prev_hp = max(0.0, min(max_hp, args.prev_hp))
@@ -208,7 +297,7 @@ def main():
     new_hp_ratio = new_hp / max_hp
     done_pct = min(999.9, ((max_hp - new_hp) / max_hp) * 100.0)
     is_cracked = (not is_defeated and new_hp_ratio <= 0.50)
-    is_critical = (not is_defeated and new_hp_ratio <= 0.20)
+    is_critical = (not is_defeated and new_hp_ratio < 0.25)
 
     f_micro = load_font(args.font_bold, 13)
     f_badge = load_font(args.font_bold, 22)
@@ -221,9 +310,56 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmpdir:
         bg_path = os.path.join(tmpdir, "bg_src")
-        base_img = download_bg(args.bg_url, bg_path)
-        zw, zh = int(W * 1.08), int(H * 1.08)
-        base_zoom = base_img.resize((zw, zh), Image.Resampling.LANCZOS)
+        download_media(args.bg_url, bg_path)
+
+        has_intro = False
+        intro_zoom = None
+        dialogue_pair = None
+        if want_intro:
+            try:
+                intro_path = os.path.join(tmpdir, "intro_src")
+                download_media(args.intro_url, intro_path)
+                intro_base = load_bg_image(intro_path, bias_y=0.28)
+                intro_zoom = intro_base.resize((int(W * 1.12), int(H * 1.12)), Image.Resampling.LANCZOS)
+                pool = DIALOGUE_VISION15 if is_vision15 else DIALOGUE_VISION25
+                raw_d1, raw_d2 = random.SystemRandom().choice(pool)
+                fmt_dict = {
+                    "TOP1": extract_top1_branch(args.top3),
+                    "DMG": fmt_baht(damage) + " บ.",
+                    "REMAIN": fmt_m(new_hp) + " บ.",
+                    "BOSS": short_boss_name(args.boss_name),
+                }
+                dialogue_pair = (raw_d1.format(**fmt_dict), raw_d2.format(**fmt_dict))
+                has_intro = True
+            except Exception as e:
+                print(f"[WARN] Failed to load intro image ({e}), falling back to single battle mode.")
+                has_intro = False
+
+        is_video_bg = False
+        src_video_frames = []
+        if is_video_file(bg_path):
+            vdir = os.path.join(tmpdir, "vframes")
+            os.makedirs(vdir, exist_ok=True)
+            subprocess.run([
+                "ffmpeg", "-y", "-i", bg_path, "-t", "8.0",
+                "-vf", "fps=24,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
+                os.path.join(vdir, "v_%04d.png"),
+            ], capture_output=True)
+            src_video_frames = sorted(glob.glob(os.path.join(vdir, "v_*.png")))
+            if len(src_video_frames) >= 12:
+                is_video_bg = True
+
+        if is_video_bg:
+            battle_frames = max(BATTLE_FRAMES, len(src_video_frames))
+            battle_duration_sec = battle_frames / float(FPS)
+            base_zoom = None
+            zw, zh = W, H
+        else:
+            base_img = load_bg_image(bg_path)
+            zw, zh = int(W * 1.08), int(H * 1.08)
+            base_zoom = base_img.resize((zw, zh), Image.Resampling.LANCZOS)
+            battle_frames = BATTLE_FRAMES
+            battle_duration_sec = BATTLE_DURATION
 
         rng_global = random.Random(42)
         sparks = []
@@ -248,69 +384,178 @@ def main():
             espd = rng_global.uniform(45, 140)
             ewob = rng_global.uniform(0, math.tau)
             esz = rng_global.randint(2, 5 if (is_cracked or is_critical) else 4)
-            ecol = rng_global.choice(
-                [(239, 68, 68), (250, 204, 21), (249, 115, 22)] if (is_cracked or is_critical)
-                else [(192, 132, 252), (56, 189, 248), (244, 63, 94)]
-            )
+            if is_vision15:
+                ecol = rng_global.choice([(255, 255, 255), (250, 204, 21), (56, 189, 248), (224, 242, 254)])
+            elif is_vision25:
+                ecol = rng_global.choice([(250, 204, 21), (249, 115, 22), (56, 189, 248)])
+            elif is_cracked or is_critical:
+                ecol = rng_global.choice([(239, 68, 68), (250, 204, 21), (249, 115, 22)])
+            else:
+                ecol = rng_global.choice([(192, 132, 252), (56, 189, 248), (244, 63, 94)])
             embers.append((ex0, ey0, espd, ewob, esz, ecol))
 
         boss_cx, boss_cy = 640, 290
         frames_dir = os.path.join(tmpdir, "frames")
         os.makedirs(frames_dir, exist_ok=True)
+        frame_out_idx = 0
 
-        for idx in range(TOTAL_FRAMES):
+        # --- PHASE 1: HYBRID VISION INTRO RENDERING ---
+        if has_intro:
+            d1_text, d2_text = dialogue_pair
+            izw, izh = int(W * 1.12), int(H * 1.12)
+            for idx_in in range(INTRO_FRAMES):
+                t_in = idx_in / FPS
+                progress = t_in / INTRO_DURATION
+                current_zoom = 1.00 + 0.10 * ease_out_cubic(progress)
+                icw = int(W / current_zoom)
+                ich = int(H / current_zoom)
+                icx = max(0, min(izw - icw, (izw - icw) // 2))
+                icy = max(0, min(izh - ich, int((izh - ich) * 0.28)))
+                in_rgb = intro_zoom.crop((icx, icy, icx + icw, icy + ich)).resize((W, H), Image.Resampling.BILINEAR)
+
+                if t_in >= 1.92:
+                    p_flash = (t_in - 1.92) / (INTRO_DURATION - 1.92)
+                    in_rgb = ImageEnhance.Brightness(in_rgb).enhance(1.0 + 1.8 * p_flash)
+
+                in_frame = in_rgb.convert("RGBA")
+                in_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                d_in = ImageDraw.Draw(in_ov)
+
+                for ex0, ey0, espd, ewob, esz, ecol in embers[:24]:
+                    py = (ey0 - t_in * espd) % (H - 120) + 60
+                    px = ex0 + math.sin(t_in * 3.0 + ewob) * 18
+                    ea = int(140 * (0.5 + 0.5 * math.sin(t_in * 5.0 + ewob)))
+                    d_in.ellipse((px - esz, py - esz, px + esz, py + esz), fill=(ecol[0], ecol[1], ecol[2], ea))
+
+                stone_cx, stone_cy = W // 2, int(H * 0.25)
+                ret_r = int(22 + 6 * math.sin(t_in * 8.0))
+                flare_alpha = min(255, int(160 + 85 * (t_in / INTRO_DURATION)))
+                ret_col = (255, 255, 255, flare_alpha) if is_vision15 else (250, 204, 21, flare_alpha)
+                d_in.ellipse((stone_cx - ret_r, stone_cy - ret_r, stone_cx + ret_r, stone_cy + ret_r), outline=ret_col, width=2)
+                ret_r2 = int(ret_r * 1.55)
+                d_in.arc((stone_cx - ret_r2, stone_cy - ret_r2, stone_cx + ret_r2, stone_cy + ret_r2), start=30, end=150, fill=ret_col, width=2)
+                d_in.arc((stone_cx - ret_r2, stone_cy - ret_r2, stone_cx + ret_r2, stone_cy + ret_r2), start=210, end=330, fill=ret_col, width=2)
+                flare_sz = int(24 + 18 * progress)
+                d_in.line([(stone_cx - flare_sz * 3, stone_cy), (stone_cx + flare_sz * 3, stone_cy)], fill=ret_col, width=2)
+                d_in.line([(stone_cx, stone_cy - flare_sz), (stone_cx, stone_cy + flare_sz)], fill=ret_col, width=2)
+
+                for y_i in range(0, 110):
+                    a = int(185 * (1.0 - y_i / 110.0))
+                    d_in.line([(0, y_i), (W, y_i)], fill=(4, 8, 20, a))
+                for y_i in range(H - 220, H):
+                    a = int(235 * ((y_i - (H - 220)) / 220.0))
+                    d_in.line([(0, y_i), (W, y_i)], fill=(4, 8, 20, a))
+
+                in_badge_sub = "ACT 2 • OVERDRIVE AWAKENED" if is_vision15 else "ACT 1 • FINAL PHASE REINFORCEMENT"
+                in_badge_title = "WHITE VISION • OVERDRIVE" if is_vision15 else "J.A.R.V.I.S. • VISION"
+                tw_it, _, _ = measure_text(d_in, in_badge_title, f_badge)
+                tw_is, _, _ = measure_text(d_in, in_badge_sub, f_micro)
+                it_w = max(tw_it, tw_is) + 56
+                draw_chamfer_box(d_in, 34, 18, 34 + it_w, 72, cut=12, fill=(8, 13, 28, 228), outline=(250, 204, 21, 245), width=2, glow_color=(250, 204, 21, 70))
+                d_in.rectangle((46, 26, 52, 64), fill=(250, 204, 21, 255))
+                draw_text_outline(d_in, (62, 32), in_badge_sub, f_micro, fill=(56, 189, 248, 255), stroke=2, anchor="lm")
+                draw_text_outline(d_in, (62, 54), in_badge_title, f_badge, fill=(254, 240, 138, 255), stroke=2, anchor="lm")
+
+                tr_txt = f"EAST II  •  {args.day_label}"
+                tw_r, _, _ = measure_text(d_in, tr_txt, f_badge)
+                tr_w = tw_r + 64
+                tr_x0 = W - 34 - tr_w
+                draw_chamfer_box(d_in, tr_x0, 18, W - 34, 72, cut=12, fill=(8, 13, 28, 228), outline=(56, 189, 248, 245), width=2, glow_color=(56, 189, 248, 70))
+                dot_a = int(145 + 110 * math.sin(t_in * 9.0))
+                d_in.ellipse((tr_x0 + 18, 39, tr_x0 + 30, 51), fill=(239, 68, 68, dot_a), outline=(254, 202, 202, dot_a), width=2)
+                draw_text_outline(d_in, (tr_x0 + 40, 45), tr_txt, f_badge, fill=(224, 242, 254, 255), stroke=2, anchor="lm")
+
+                dx0, dy0, dx1, dy1 = 70, 528, W - 70, 684
+                box_outline = (255, 255, 255, 245) if is_vision15 else (250, 204, 21, 245)
+                glow_col = (255, 255, 255, 75) if is_vision15 else (250, 204, 21, 75)
+                draw_chamfer_box(d_in, dx0, dy0, dx1, dy1, cut=14, fill=(8, 14, 30, 235), outline=box_outline, width=3, glow_color=glow_col)
+                d_in.rectangle((dx0 + 20, dy0 + 18, dx0 + 25, dy0 + 44), fill=box_outline)
+
+                speaker_txt = "J.A.R.V.I.S. // WHITE VISION OVERDRIVE" if is_vision15 else "J.A.R.V.I.S. // VISION SYSTEM"
+                draw_text_outline(d_in, (dx0 + 34, dy0 + 31), speaker_txt, f_micro, fill=(56, 189, 248, 255), stroke=2, anchor="lm")
+
+                max_dia_w = (dx1 - dx0) - 70
+                f_dia1 = fit_font(d_in, d1_text, args.font_bold, max_dia_w, start_size=28, min_size=18)
+                f_dia2 = fit_font(d_in, d2_text, args.font_bold, max_dia_w, start_size=26, min_size=17)
+
+                a_d1 = int(255 * max(0.0, min(1.0, (t_in - 0.10) / 0.22)))
+                a_d2 = int(255 * max(0.0, min(1.0, (t_in - 0.38) / 0.24)))
+
+                if a_d1 > 5:
+
+                    draw_text_outline(d_in, (dx0 + 34, dy0 + 72), d1_text, f_dia1, fill=(255, 255, 255, a_d1), outline=(0, 0, 0, a_d1), stroke=3, anchor="lm")
+                if a_d2 > 5:
+                    line2_fill = (254, 240, 138, a_d2) if is_vision15 else (250, 204, 21, a_d2)
+
+                    draw_text_outline(d_in, (dx0 + 34, dy0 + 118), d2_text, f_dia2, fill=line2_fill, outline=(0, 0, 0, a_d2), stroke=3, anchor="lm")
+
+                comp_in = Image.alpha_composite(in_frame, in_ov).convert("RGB")
+                comp_in.save(os.path.join(frames_dir, f"frame_{frame_out_idx:04d}.png"), "PNG")
+                frame_out_idx += 1
+
+        # --- PHASE 2: BATTLE FRAME RENDERING ---
+        for idx in range(battle_frames):
             t = idx / FPS
             rng = random.Random(idx * 97 + 13)
             shake_mult = 1.5 if is_critical else (1.2 if is_cracked else 1.0)
 
-            zoom_factor = 1.0 + 0.03 * math.sin(t * math.pi * 0.6)
-            shake_x, shake_y = 0, 0
-            if 1.15 <= t <= 2.25:
-                intensity = 18 * shake_mult * (1.0 - (t - 1.15) / 1.10)
-                shake_x = int(rng.uniform(-intensity, intensity))
-                shake_y = int(rng.uniform(-intensity, intensity))
-            elif 2.35 <= t <= 3.35:
-                intensity = (15 * shake_mult) if not is_defeated else 26
-                decay = 1.0 - (t - 2.35) / 1.00
-                shake_x = int(rng.uniform(-intensity * decay, intensity * decay))
-                shake_y = int(rng.uniform(-intensity * decay, intensity * decay))
+            if is_video_bg:
+                vframe_path = src_video_frames[min(idx, len(src_video_frames) - 1)]
+                frame_rgb = Image.open(vframe_path).convert("RGB")
+                if 1.85 <= t <= 2.05:
+                    frame_rgb = ImageEnhance.Brightness(frame_rgb).enhance(1.4)
+                elif is_defeated and t >= 2.30:
+                    p_v = min(1.0, (t - 2.30) / 1.2)
+                    frame_rgb = ImageEnhance.Brightness(frame_rgb).enhance(1.0 + 0.85 * math.sin(p_v * math.pi))
+            else:
+                zoom_factor = 1.0 + 0.03 * math.sin(t * math.pi * 0.6)
+                shake_x, shake_y = 0, 0
+                if 1.15 <= t <= 2.25:
+                    intensity = 18 * shake_mult * (1.0 - (t - 1.15) / 1.10)
+                    shake_x = int(rng.uniform(-intensity, intensity))
+                    shake_y = int(rng.uniform(-intensity, intensity))
+                elif 2.35 <= t <= 3.35:
+                    intensity = (15 * shake_mult) if not is_defeated else 26
+                    decay = 1.0 - (t - 2.35) / 1.00
+                    shake_x = int(rng.uniform(-intensity * decay, intensity * decay))
+                    shake_y = int(rng.uniform(-intensity * decay, intensity * decay))
 
-            cw = int(W / zoom_factor)
-            ch = int(H / zoom_factor)
-            cx = max(0, min(zw - cw, (zw - cw) // 2 + shake_x))
-            cy = max(0, min(zh - ch, (zh - ch) // 2 + shake_y))
-            frame_rgb = base_zoom.crop((cx, cy, cx + cw, cy + ch)).resize((W, H), Image.Resampling.BILINEAR)
+                cw = int(W / zoom_factor)
+                ch = int(H / zoom_factor)
+                cx = max(0, min(zw - cw, (zw - cw) // 2 + shake_x))
+                cy = max(0, min(zh - ch, (zh - ch) // 2 + shake_y))
+                frame_rgb = base_zoom.crop((cx, cy, cx + cw, cy + ch)).resize((W, H), Image.Resampling.BILINEAR)
 
-            if 1.18 <= t <= 1.38:
-                frame_rgb = ImageEnhance.Brightness(frame_rgb).enhance(1.55)
-            elif 2.30 <= t <= 3.45 and not is_defeated:
-                if idx % (2 if is_critical else 3) == 0:
-                    frame_rgb = apply_rgb_glitch(frame_rgb, shift_px=14 if is_critical else 10, seed=idx)
-            elif is_defeated and t >= 2.30:
-                p_v = min(1.0, (t - 2.30) / 1.2)
-                frame_rgb = ImageEnhance.Brightness(frame_rgb).enhance(1.0 + 0.85 * math.sin(p_v * math.pi))
+                if 1.18 <= t <= 1.38:
+                    frame_rgb = ImageEnhance.Brightness(frame_rgb).enhance(1.55)
+                elif 2.30 <= t <= 3.45 and not is_defeated:
+                    if idx % (2 if is_critical else 3) == 0:
+                        frame_rgb = apply_rgb_glitch(frame_rgb, shift_px=14 if is_critical else 10, seed=idx)
+                elif is_defeated and t >= 2.30:
+                    p_v = min(1.0, (t - 2.30) / 1.2)
+                    frame_rgb = ImageEnhance.Brightness(frame_rgb).enhance(1.0 + 0.85 * math.sin(p_v * math.pi))
+
+            if has_intro and t <= 0.28:
+                fade_post = 1.0 - (t / 0.28)
+                frame_rgb = ImageEnhance.Brightness(frame_rgb).enhance(1.0 + 1.2 * fade_post)
 
             frame = frame_rgb.convert("RGBA")
             ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             d = ImageDraw.Draw(ov)
 
-            # 1) Ambient rising embers / cosmic particles across entire clip
             for ex0, ey0, espd, ewob, esz, ecol in embers:
                 py = (ey0 - t * espd) % (H - 120) + 60
                 px = ex0 + math.sin(t * 3.0 + ewob) * 18
                 ea = int(175 * (0.5 + 0.5 * math.sin(t * 5.0 + ewob)))
                 d.ellipse((px - esz, py - esz, px + esz, py + esz), fill=(ecol[0], ecol[1], ecol[2], ea))
 
-            # 2) Molten armor cracks when HP <= 50%
-            if is_cracked or is_critical:
+            if not is_vision_mode and (is_cracked or is_critical):
                 draw_armor_cracks(d, boss_cx, boss_cy, 1.0 if is_critical else 0.55, t)
 
-            # 3) Persistent crimson alert vignette when CRITICAL (HP <= 20%)
-            if is_critical:
+            if is_critical or is_vision15:
                 crit_a = int(60 + 55 * math.sin(t * 8.0))
                 d.rectangle((0, 0, W, H), outline=(239, 68, 68, crit_a), width=18)
 
-            # Cinema gradient bands top & bottom
             for y_i in range(0, 110):
                 a = int(185 * (1.0 - y_i / 110.0))
                 d.line([(0, y_i), (W, y_i)], fill=(4, 8, 20, a))
@@ -318,82 +563,136 @@ def main():
                 a = int(235 * ((y_i - (H - 220)) / 220.0))
                 d.line([(0, y_i), (W, y_i)], fill=(4, 8, 20, a))
 
-            # 4) PHASE 1.0 - 2.3s : EAST II SQUAD MULTI-LASER STRIKE!
-            if 1.0 <= t <= 2.3:
-                p = (t - 1.0) / 1.3
-                if p < 0.65:
-                    bp = min(1.0, p / 0.22)
-                    sources = [
-                        ((90, H - 150), (56, 189, 248, 235)),
-                        ((640, H - 140), (250, 204, 21, 245)),
-                        ((1190, H - 150), (168, 85, 247, 235)),
-                    ]
-                    fade = 1.0 if p < 0.35 else max(0.0, 1.0 - (p - 0.35) / 0.30)
-                    for (sx, sy), col in sources:
-                        ex = sx + (boss_cx - sx) * bp
-                        ey = sy + (boss_cy - sy) * bp
-                        c_a = (col[0], col[1], col[2], int(col[3] * fade))
-                        core_a = (255, 255, 255, int(255 * fade))
-                        draw_glow_beam(d, (sx, sy), (ex, ey), core_a, c_a, width=int(12 * fade) + 2)
+            dmg_txt = f"-{fmt_baht(damage)} DMG!" if damage > 0 else "RAID SYNCED!"
+            if not is_vision_mode:
+                if 1.0 <= t <= 2.3:
+                    p = (t - 1.0) / 1.3
+                    if p < 0.65:
+                        bp = min(1.0, p / 0.22)
+                        sources = [
+                            ((90, H - 150), (56, 189, 248, 235)),
+                            ((640, H - 140), (250, 204, 21, 245)),
+                            ((1190, H - 150), (168, 85, 247, 235)),
+                        ]
+                        fade = 1.0 if p < 0.35 else max(0.0, 1.0 - (p - 0.35) / 0.30)
+                        for (sx, sy), col in sources:
+                            ex = sx + (boss_cx - sx) * bp
+                            ey = sy + (boss_cy - sy) * bp
+                            c_a = (col[0], col[1], col[2], int(col[3] * fade))
+                            core_a = (255, 255, 255, int(255 * fade))
+                            draw_glow_beam(d, (sx, sy), (ex, ey), core_a, c_a, width=int(12 * fade) + 2)
+                            if bp >= 0.95:
+                                draw_lightning(d, (sx, sy), (boss_cx, boss_cy), c_a, segments=9, spread=22, width=3, rng=rng)
+
+                    if p >= 0.16:
+                        ip = (p - 0.16) / 0.84
+                        r_ring = int(30 + ease_out_cubic(ip) * 430)
+                        a_ring = int(235 * (1.0 - ip))
+                        if a_ring > 5:
+                            d.ellipse((boss_cx - r_ring, boss_cy - r_ring, boss_cx + r_ring, boss_cy + r_ring), outline=(56, 189, 248, a_ring), width=12)
+                            r_in = int(r_ring * 0.72)
+                            d.ellipse((boss_cx - r_in, boss_cy - r_in, boss_cx + r_in, boss_cy + r_in), outline=(250, 204, 21, a_ring), width=6)
+                        for ang, spd, scol, ssz in sparks:
+                            dist = spd * ip * 0.85
+                            px = boss_cx + math.cos(ang) * dist
+                            py = boss_cy + math.sin(ang) * dist + (ip * ip * 90)
+                            sa = int(255 * max(0.0, 1.0 - ip * 1.15))
+                            if sa > 10 and 0 <= px <= W and 0 <= py <= H:
+                                d.ellipse((px - ssz, py - ssz, px + ssz, py + ssz), fill=(scol[0], scol[1], scol[2], sa))
+
+                        pop_y = int(boss_cy - 50 - ease_out_cubic(ip) * 72)
+                        dmg_alpha = int(255 * (1.0 if ip < 0.75 else max(0.0, 1.0 - (ip - 0.75) / 0.25)))
+                        draw_text_outline(d, (boss_cx, pop_y - 46), "EAST II CRITICAL STRIKE!", f_crit, fill=(56, 189, 248, dmg_alpha), outline=(0, 0, 0, dmg_alpha), stroke=4, anchor="mm")
+                        draw_text_outline(d, (boss_cx, pop_y + 10), dmg_txt, f_dmg_big, fill=(250, 204, 21, dmg_alpha), outline=(127, 29, 29, dmg_alpha), stroke=6, anchor="mm")
+            elif is_vision_mode and not is_video_bg:
+                if 1.0 <= t <= 2.3:
+                    p = (t - 1.0) / 1.3
+                    vx, vy = 435, 195
+                    bx, by = 850, 295
+                    if p < 0.65:
+                        bp = min(1.0, p / 0.22)
+                        fade = 1.0 if p < 0.35 else max(0.0, 1.0 - (p - 0.35) / 0.30)
+                        ex = vx + (bx - vx) * bp
+                        ey = vy + (by - vy) * bp
+                        beam_col = (255, 255, 255, int(255 * fade)) if is_vision15 else (250, 204, 21, int(245 * fade))
+                        glow_col = (56, 189, 248, int(240 * fade)) if is_vision15 else (249, 115, 22, int(230 * fade))
+                        draw_glow_beam(d, (vx, vy), (ex, ey), beam_col, glow_col, width=int(18 * fade) + 3)
                         if bp >= 0.95:
-                            draw_lightning(d, (sx, sy), (boss_cx, boss_cy), c_a, segments=9, spread=22, width=3, rng=rng)
+                            draw_lightning(d, (vx, vy), (bx, by), glow_col, segments=10, spread=24, width=4, rng=rng)
 
-                if p >= 0.16:
-                    ip = (p - 0.16) / 0.84
-                    r_ring = int(30 + ease_out_cubic(ip) * 430)
-                    a_ring = int(235 * (1.0 - ip))
-                    if a_ring > 5:
-                        d.ellipse((boss_cx - r_ring, boss_cy - r_ring, boss_cx + r_ring, boss_cy + r_ring), outline=(56, 189, 248, a_ring), width=12)
-                        r_in = int(r_ring * 0.72)
-                        d.ellipse((boss_cx - r_in, boss_cy - r_in, boss_cx + r_in, boss_cy + r_in), outline=(250, 204, 21, a_ring), width=6)
-                    for ang, spd, scol, ssz in sparks:
-                        dist = spd * ip * 0.85
-                        px = boss_cx + math.cos(ang) * dist
-                        py = boss_cy + math.sin(ang) * dist + (ip * ip * 90)
-                        sa = int(255 * max(0.0, 1.0 - ip * 1.15))
-                        if sa > 10 and 0 <= px <= W and 0 <= py <= H:
-                            d.ellipse((px - ssz, py - ssz, px + ssz, py + ssz), fill=(scol[0], scol[1], scol[2], sa))
+                    if p >= 0.16:
+                        ip = (p - 0.16) / 0.84
+                        r_ring = int(35 + ease_out_cubic(ip) * 440)
+                        a_ring = int(240 * (1.0 - ip))
+                        if a_ring > 5:
+                            d.ellipse((bx - r_ring, by - r_ring, bx + r_ring, by + r_ring), outline=((255, 255, 255, a_ring) if is_vision15 else (250, 204, 21, a_ring)), width=12)
+                        for ang, spd, scol, ssz in sparks:
+                            dist = spd * ip * 0.85
+                            px = bx + math.cos(ang) * dist
+                            py = by + math.sin(ang) * dist + (ip * ip * 80)
+                            sa = int(255 * max(0.0, 1.0 - ip * 1.15))
+                            if sa > 10 and 0 <= px <= W and 0 <= py <= H:
+                                d.ellipse((px - ssz, py - ssz, px + ssz, py + ssz), fill=(scol[0], scol[1], scol[2], sa))
 
-                    pop_y = int(boss_cy - 50 - ease_out_cubic(ip) * 72)
+                        pop_y = int(240 - ease_out_cubic(ip) * 70)
+                        dmg_alpha = int(255 * (1.0 if ip < 0.75 else max(0.0, 1.0 - (ip - 0.75) / 0.25)))
+                        title_txt = "WHITE VISION OVERDRIVE!" if is_vision15 else "VISION COSMIC STRIKE!"
+                        title_col = (255, 255, 255, dmg_alpha) if is_vision15 else (56, 189, 248, dmg_alpha)
+                        draw_text_outline(d, (W // 2, pop_y - 46), title_txt, f_crit, fill=title_col, outline=(0, 0, 0, dmg_alpha), stroke=4, anchor="mm")
+                        draw_text_outline(d, (W // 2, pop_y + 10), dmg_txt, f_dmg_big, fill=(250, 204, 21, dmg_alpha), outline=(127, 29, 29, dmg_alpha), stroke=6, anchor="mm")
+            elif is_vision_mode and is_video_bg:
+                if 1.6 <= t <= 3.1:
+                    ip = (t - 1.6) / 1.5
+                    pop_y = int(240 - ease_out_cubic(ip) * 60)
                     dmg_alpha = int(255 * (1.0 if ip < 0.75 else max(0.0, 1.0 - (ip - 0.75) / 0.25)))
-                    dmg_txt = f"-{fmt_baht(damage)} DMG!" if damage > 0 else "RAID SYNCED!"
-                    draw_text_outline(d, (boss_cx, pop_y - 46), "EAST II CRITICAL STRIKE!", f_crit, fill=(56, 189, 248, dmg_alpha), outline=(0, 0, 0, dmg_alpha), stroke=4, anchor="mm")
-                    draw_text_outline(d, (boss_cx, pop_y + 10), dmg_txt, f_dmg_big, fill=(250, 204, 21, dmg_alpha), outline=(127, 29, 29, dmg_alpha), stroke=6, anchor="mm")
+                    title_txt = "WHITE VISION OVERDRIVE!" if is_vision15 else "VISION COSMIC STRIKE!"
+                    title_col = (255, 255, 255, dmg_alpha) if is_vision15 else (56, 189, 248, dmg_alpha)
+                    draw_text_outline(d, (W // 2, pop_y - 46), title_txt, f_crit, fill=title_col, outline=(0, 0, 0, dmg_alpha), stroke=4, anchor="mm")
+                    draw_text_outline(d, (W // 2, pop_y + 10), dmg_txt, f_dmg_big, fill=(250, 204, 21, dmg_alpha), outline=(127, 29, 29, dmg_alpha), stroke=6, anchor="mm")
 
-            # 5) PHASE 2.3 - 3.6s : BOSS RAGE COUNTER OR VICTORY SUPERNOVA!
             if 2.3 <= t <= 3.6:
                 cp = (t - 2.3) / 1.3
                 if not is_defeated:
                     v_alpha = int((155 if is_critical else 120) * math.sin(cp * math.pi))
                     d.rectangle((0, 0, W, H), outline=(239, 68, 68, min(255, v_alpha + 60)), width=26)
-                    r_c = int(40 + ease_out_cubic(cp) * 780)
-                    a_c = int(235 * (1.0 - cp))
-                    if a_c > 5:
-                        d.ellipse((boss_cx - r_c, boss_cy - r_c, boss_cx + r_c, boss_cy + r_c), outline=(239, 68, 68, a_c), width=18)
-                        d.ellipse((boss_cx - int(r_c * 0.78), boss_cy - int(r_c * 0.78), boss_cx + int(r_c * 0.78), boss_cy + int(r_c * 0.78)), outline=(217, 70, 239, a_c), width=8)
-                    if is_critical and cp > 0.22:
-                        cp2 = (cp - 0.22) / 0.78
-                        r_c2 = int(30 + ease_out_cubic(cp2) * 720)
-                        a_c2 = int(225 * (1.0 - cp2))
-                        if a_c2 > 5:
-                            d.ellipse((boss_cx - r_c2, boss_cy - r_c2, boss_cx + r_c2, boss_cy + r_c2), outline=(250, 204, 21, a_c2), width=12)
+                    if not is_vision_mode:
+                        r_c = int(40 + ease_out_cubic(cp) * 780)
+                        a_c = int(235 * (1.0 - cp))
+                        if a_c > 5:
+                            d.ellipse((boss_cx - r_c, boss_cy - r_c, boss_cx + r_c, boss_cy + r_c), outline=(239, 68, 68, a_c), width=18)
+                            d.ellipse((boss_cx - int(r_c * 0.78), boss_cy - int(r_c * 0.78), boss_cx + int(r_c * 0.78), boss_cy + int(r_c * 0.78)), outline=(217, 70, 239, a_c), width=8)
+                        if is_critical and cp > 0.22:
+                            cp2 = (cp - 0.22) / 0.78
+                            r_c2 = int(30 + ease_out_cubic(cp2) * 720)
+                            a_c2 = int(225 * (1.0 - cp2))
+                            if a_c2 > 5:
+                                d.ellipse((boss_cx - r_c2, boss_cy - r_c2, boss_cx + r_c2, boss_cy + r_c2), outline=(250, 204, 21, a_c2), width=12)
+                        if cp < 0.82:
+                            corners = [(60, 120), (W - 60, 120), (80, H - 190), (W - 80, H - 190)]
+                            if is_cracked or is_critical:
+                                corners += [(40, H // 2), (W - 40, H // 2)]
+                            if is_critical:
+                                corners += [(320, 80), (W - 320, 80)]
+                            for corner in corners:
+                                draw_lightning(d, (boss_cx, boss_cy), corner, (244, 63, 94, int(235 * (1.0 - cp))), segments=10, spread=42, width=4, rng=rng)
+                    elif not is_video_bg:
+                        r_c = int(35 + ease_out_cubic(cp) * 520)
+                        a_c = int(220 * (1.0 - cp))
+                        if a_c > 5:
+                            d.ellipse((850 - r_c, 295 - r_c, 850 + r_c, 295 + r_c), outline=(239, 68, 68, a_c), width=14)
+                        if cp < 0.80:
+                            draw_lightning(d, (850, 295), (435, 295), (244, 63, 94, int(240 * (1.0 - cp))), segments=12, spread=36, width=4, rng=rng)
+                            sh_a = int(220 * math.sin(min(1.0, cp / 0.80) * math.pi))
+                            sh_col = (255, 255, 255, sh_a) if is_vision15 else (250, 204, 21, sh_a)
+                            d.arc((340, 165, 510, 425), start=295, end=65, fill=sh_col, width=8)
 
-                    if cp < 0.82:
-                        corners = [(60, 120), (W - 60, 120), (80, H - 190), (W - 80, H - 190)]
-                        if is_cracked or is_critical:
-                            corners += [(40, H // 2), (W - 40, H // 2)]
-                        if is_critical:
-                            corners += [(320, 80), (W - 320, 80)]
-                        for corner in corners:
-                            draw_lightning(d, (boss_cx, boss_cy), corner, (244, 63, 94, int(235 * (1.0 - cp))), segments=10, spread=42, width=4, rng=rng)
-
-                    # Redesigned Centered Auto-Fit Counter Warning HUD (y=80..134 — never covers boss eyes!)
                     ba = int(255 * math.sin(min(1.0, cp * 1.15) * math.pi))
                     if ba > 15:
                         counter_msg = (
-                            "WARNING: BOSS RAGE OVERDRIVE!"
-                            if new_hp_ratio <= 0.20
-                            else ("WARNING: ARMOR CRACKED • COUNTER!" if new_hp_ratio <= 0.50 else args.counter_msg)
+                            "WHITE VISION AWAKENED • BOSS CRITICAL!"
+                            if new_hp_ratio < 0.15
+                            else ("WARNING: BOSS COUNTER • HP < 25%!" if new_hp_ratio < 0.25
+                                  else ("WARNING: ARMOR CRACKED • COUNTER!" if new_hp_ratio <= 0.50 else args.counter_msg))
                         )
                         tw_c, _, _ = measure_text(d, counter_msg, f_counter)
                         cw_box = max(500, min(940, tw_c + 150))
@@ -409,7 +708,6 @@ def main():
                         draw_hazard_chevrons(d, wx1 - 56, wy0 + 10, wx1 - 18, wy1 - 10, (250, 204, 21, int(ba * 0.85)))
                         draw_text_outline(d, (W // 2, (wy0 + wy1) // 2), counter_msg, f_counter, fill=(254, 249, 195, ba), outline=(69, 10, 10, ba), stroke=4, anchor="mm")
                 else:
-                    # BOSS DEFEATED GOLDEN SUPERNOVA!
                     r_v = int(50 + ease_out_cubic(cp) * 860)
                     a_v = int(245 * (1.0 - cp * 0.55))
                     d.ellipse((boss_cx - r_v, boss_cy - r_v, boss_cx + r_v, boss_cy + r_v), outline=(250, 204, 21, a_v), width=24)
@@ -428,13 +726,19 @@ def main():
                     draw_text_outline(d, (W // 2, 265), "VICTORY! BOSS DEFEATED!", f_dmg_big, fill=(250, 204, 21, 255), outline=(120, 53, 15, 255), stroke=7, anchor="mm")
                     draw_text_outline(d, (W // 2, 336), "ปลดล็อกรางวัลตีบอสแตกทั้งเขต EAST II!", f_counter, fill=(255, 255, 255, 255), outline=(0, 0, 0, 255), stroke=4, anchor="mm")
 
-            # 6) TOP HUD PLATES (Auto-Fit 45-Deg Sci-Fi Chamfered, Pixel-Perfect Centered)
+            if is_vision15:
+                sub_label = "AWAKENED WHITE VISION • <15%"
+            elif is_vision25:
+                sub_label = "FINAL PHASE • VISION STRIKE (<25%)"
+            else:
+                sub_label = "GUILD BOSS RAID"
+
             tw_b, _, _ = measure_text(d, args.boss_name, f_badge)
-            tw_m, _, _ = measure_text(d, "GUILD BOSS RAID", f_micro)
+            tw_m, _, _ = measure_text(d, sub_label, f_micro)
             tl_w = max(tw_b, tw_m) + 56
             draw_chamfer_box(d, 34, 18, 34 + tl_w, 72, cut=12, fill=(8, 13, 28, 228), outline=(250, 204, 21, 245), width=2, glow_color=(250, 204, 21, 70))
             d.rectangle((46, 26, 52, 64), fill=(250, 204, 21, 255))
-            draw_text_outline(d, (62, 32), "GUILD BOSS RAID", f_micro, fill=(56, 189, 248, 255), stroke=2, anchor="lm")
+            draw_text_outline(d, (62, 32), sub_label, f_micro, fill=(56, 189, 248, 255), stroke=2, anchor="lm")
             draw_text_outline(d, (62, 54), args.boss_name, f_badge, fill=(254, 240, 138, 255), stroke=2, anchor="lm")
 
             tr_txt = f"EAST II  •  {args.day_label}"
@@ -446,7 +750,6 @@ def main():
             d.ellipse((tr_x0 + 18, 39, tr_x0 + 30, 51), fill=(239, 68, 68, dot_a), outline=(254, 202, 202, dot_a), width=2)
             draw_text_outline(d, (tr_x0 + 40, 45), tr_txt, f_badge, fill=(224, 242, 254, 255), stroke=2, anchor="lm")
 
-            # 7) ANIMATED BOSS HP BAR HUD (Chamfered Bottom Panel)
             if t < 1.20:
                 cur_hp = prev_hp
                 ghost_hp = prev_hp
@@ -466,10 +769,14 @@ def main():
             cur_ratio = max(0.0, min(1.0, cur_hp / max_hp))
             ghost_ratio = max(0.0, min(1.0, ghost_hp / max_hp))
 
-            if cur_ratio <= 0.20:
+            if cur_ratio < 0.15:
+                bar_col = (239, 68, 68, 255)
+                border_col = (255, 255, 255, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
+                phase_tag = "WHITE VISION • <15%"
+            elif cur_ratio < 0.25:
                 bar_col = (239, 68, 68, 255)
                 border_col = (248, 113, 113, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
-                phase_tag = "CRITICAL"
+                phase_tag = "VISION STRIKE • <25%"
             elif cur_ratio <= 0.50:
                 bar_col = (249, 115, 22, 255)
                 border_col = (251, 191, 36, 255)
@@ -506,10 +813,13 @@ def main():
 
             for seg in range(1, 10):
                 sx = bx0 + int(bw * (seg / 10.0))
-                if seg in (2, 5):
+                if seg == 5:
                     d.line([(sx, by0 + 1), (sx, by1 - 1)], fill=(250, 204, 21, 230), width=3)
                 else:
                     d.line([(sx, by0 + 3), (sx, by1 - 3)], fill=(10, 15, 30, 150), width=2)
+            for m_pct, m_col in ((0.25, (250, 204, 21, 240)), (0.15, (255, 255, 255, 245))):
+                mx = bx0 + int(bw * m_pct)
+                d.line([(mx, by0 + 1), (mx, by1 - 1)], fill=m_col, width=3)
 
             if is_defeated and t >= 2.30:
                 bar_mid_txt = "0% — BOSS DEFEATED! ทะลุเป้าทั้งเขตแล้ว!"
@@ -522,28 +832,55 @@ def main():
             draw_text_outline(d, ((bx0 + bx1) // 2, (panel_y0 + 108 + panel_y1 - 14) // 2), top3_line, f_top3, fill=(125, 211, 252, 255), stroke=2, anchor="mm")
 
             comp = Image.alpha_composite(frame, ov).convert("RGB")
-            comp.save(os.path.join(frames_dir, f"frame_{idx:04d}.png"), "PNG")
-            if idx == TOTAL_FRAMES - 8:
+            comp.save(os.path.join(frames_dir, f"frame_{frame_out_idx:04d}.png"), "PNG")
+            if idx == battle_frames - 8:
                 comp.save(args.out_preview, "JPEG", quality=92, optimize=True)
+            frame_out_idx += 1
 
-        audio_filter = (
-            "aevalsrc=exprs="
-            "'0.18*sin(2*PI*55*t)*exp(-0.5*t)"
-            " + if(between(t,1.0,1.55), 0.35*sin(2*PI*(880-620*(t-1.0))*t)*exp(-4*(t-1.0)), 0)"
-            " + if(between(t,1.18,2.2), 0.55*sin(2*PI*62*t)*exp(-3.2*(t-1.18)), 0)"
-            " + if(between(t,2.30,3.4), 0.32*sin(2*PI*(140+90*sin(18*t))*t)*exp(-2.2*(t-2.30)), 0)'"
-            ":s=44100:d=5.0"
-        )
-        cmd = [
-            "ffmpeg", "-y", "-framerate", str(FPS),
-            "-i", os.path.join(frames_dir, "frame_%04d.png"),
-            "-f", "lavfi", "-i", audio_filter,
-            "-c:v", "libx264", "-preset", "fast", "-crf", "21",
-            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
-            "-shortest", "-movflags", "+faststart", args.out_mp4,
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
+        # --- AUDIO MUXING & MP4 ENCODING ---
+        intro_offset = INTRO_DURATION if has_intro else 0.0
+        total_duration_sec = intro_offset + battle_duration_sec
+
+
+        expr_parts = []
+        if has_intro:
+            expr_parts.append(f"if(between(t,0,{intro_offset:.2f}), 0.22*sin(2*PI*(220+80*t)*t)*exp(-0.25*t), 0)")
+        expr_parts.append(f"if(gte(t,{intro_offset:.2f}), 0.18*sin(2*PI*55*(t-{intro_offset:.2f}))*exp(-0.5*(t-{intro_offset:.2f})), 0)")
+        expr_parts.append(f"if(between(t,{intro_offset + 1.0:.2f},{intro_offset + 1.55:.2f}), 0.35*sin(2*PI*(880-620*(t-{intro_offset + 1.0:.2f}))*(t-{intro_offset + 1.0:.2f}))*exp(-4*(t-{intro_offset + 1.0:.2f})), 0)")
+        expr_parts.append(f"if(between(t,{intro_offset + 1.18:.2f},{intro_offset + 2.2:.2f}), 0.55*sin(2*PI*62*(t-{intro_offset + 1.18:.2f}))*exp(-3.2*(t-{intro_offset + 1.18:.2f})), 0)")
+        expr_parts.append(f"if(between(t,{intro_offset + 2.30:.2f},{intro_offset + 3.4:.2f}), 0.32*sin(2*PI*(140+90*sin(18*(t-{intro_offset + 2.30:.2f})))*(t-{intro_offset + 2.30:.2f}))*exp(-2.2*(t-{intro_offset + 2.30:.2f})), 0)")
+        audio_expr = " + ".join(expr_parts)
+        audio_filter = f"aevalsrc=exprs='{audio_expr}':s=44100:d={total_duration_sec:.2f}"
+
+        encoded_ok = False
+        if is_video_bg and not has_intro and has_audio_stream(bg_path):
+            cmd_src_audio = [
+                "ffmpeg", "-y", "-framerate", str(FPS),
+                "-i", os.path.join(frames_dir, "frame_%04d.png"),
+                "-i", bg_path,
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "21",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                "-shortest", "-movflags", "+faststart", args.out_mp4,
+            ]
+            res_audio = subprocess.run(cmd_src_audio, capture_output=True, text=True)
+            if res_audio.returncode == 0:
+                encoded_ok = True
+
+        if not encoded_ok:
+            cmd_synth = [
+                "ffmpeg", "-y", "-framerate", str(FPS),
+                "-i", os.path.join(frames_dir, "frame_%04d.png"),
+                "-f", "lavfi", "-i", audio_filter,
+                "-c:v", "libx264", "-preset", "fast", "-crf", "21",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                "-shortest", "-movflags", "+faststart", args.out_mp4,
+            ]
+            res_synth = subprocess.run(cmd_synth, capture_output=True, text=True)
+            if res_synth.returncode == 0:
+                encoded_ok = True
+
+        if not encoded_ok:
             subprocess.run([
                 "ffmpeg", "-y", "-framerate", str(FPS),
                 "-i", os.path.join(frames_dir, "frame_%04d.png"),
@@ -552,6 +889,7 @@ def main():
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
                 "-movflags", "+faststart", args.out_mp4,
             ], check=True)
+
         print("RENDER_DONE:", args.out_mp4, os.path.getsize(args.out_mp4), "bytes")
 
 
