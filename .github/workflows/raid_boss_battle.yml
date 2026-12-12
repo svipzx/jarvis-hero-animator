@@ -14,7 +14,7 @@ on:
         required: false
         default: "INFINITY ULTRON"
       raid_stats:
-        description: "Packed stats: day_label|max_hp|prev_hp|damage|new_hp|counter_msg[|media_mode[|intro_url]]"
+        description: "Packed stats: day_label|max_hp|prev_hp|damage|new_hp|counter_msg[|media_mode[|intro_url[|hero_name]]]"
         required: true
       top3:
         description: "Top 3 Damage Branches"
@@ -46,7 +46,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-ExtraBold.ttf" -o /tmp/fonts/Kanit-Bold.ttf
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-SemiBold.ttf" -o /tmp/fonts/Kanit-Reg.ttf
 
-      - name: Render HD Boss Raid MP4 (5s/8s Cinema) + Preview JPG
+      - name: Render HD Boss Raid MP4 (5s/10s/13s Cinema & Duo) + Preview JPG
         env:
           IN_BG_URL: ${{ inputs.bg_url }}
           IN_BOSS_NAME: ${{ inputs.boss_name }}
@@ -55,7 +55,7 @@ jobs:
           IN_JOB_ID: ${{ inputs.job_id }}
         run: |
           mkdir -p /tmp/raid_out
-          IFS='|' read -r DAY_LABEL MAX_HP PREV_HP DAMAGE NEW_HP COUNTER_MSG MEDIA_MODE INTRO_URL <<< "$IN_RAID_STATS"
+          IFS='|' read -r DAY_LABEL MAX_HP PREV_HP DAMAGE NEW_HP COUNTER_MSG MEDIA_MODE INTRO_URL HERO_NAME <<< "$IN_RAID_STATS"
           python3 scripts/render_raid_boss.py \
             --bg-url "$IN_BG_URL" \
             --font-bold "/tmp/fonts/Kanit-Bold.ttf" \
@@ -70,6 +70,7 @@ jobs:
             --top3 "$IN_TOP3" \
             --media-mode "${MEDIA_MODE:-NORMAL}" \
             --intro-url "${INTRO_URL:-}" \
+            --hero-name "${HERO_NAME:-}" \
             --out-mp4 "/tmp/raid_out/raid_${IN_JOB_ID}.mp4" \
             --out-preview "/tmp/raid_out/raid_${IN_JOB_ID}_preview.jpg"
 
