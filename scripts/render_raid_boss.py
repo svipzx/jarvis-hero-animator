@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-J.A.R.V.I.S. EAST II — DAILY BOSS RAID BATTLE RENDERER V2.5 (1280x720 HD, 24 FPS)
+J.A.R.V.I.S. EAST II — DAILY BOSS RAID BATTLE RENDERER V2.6 (1280x720 HD, 24 FPS)
 Upgrades V2.5 (Wanda/Scarlet Witch Chaos Magic & Duo Endgame Tuning):
 - Added WANDA / SCARLET WITCH Chaos Magic dialogue pools & Crimson visual theme (embers, borders, banners)
   - True Dual-Video Cinema Stitching: when --intro-url is an MP4 (e.g. THOR_INTRO / RUNEKING_AWAKEN),
@@ -10,6 +10,7 @@ Upgrades V2.5 (Wanda/Scarlet Witch Chaos Magic & Duo Endgame Tuning):
   - Tuned DEFEATED_CINEMA Victory Banner timing (68% mark) so climax weapon recall & dawn reveal stay unobstructed
   - Tuned DEFEATED_CINEMA Victory Banner timing (75% mark for >=9.5s clips) so 6 Infinity Stones remain unobstructed
   - Full Zero-Crash backward compatibility with 5-Act solo bosses (ULTRON / SURTUR / DORMAMMU)
+  - Hardened download_media with 5x retry/backoff and drive.usercontent.google.com direct-download fallback against Google Drive HTTP 503
 """
 
 import argparse
@@ -17,8 +18,10 @@ import glob
 import math
 import os
 import random
+import re
 import subprocess
 import tempfile
+import time
 import urllib.request
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 
@@ -253,11 +256,39 @@ def apply_rgb_glitch(img_rgb, shift_px=12, seed=0):
 
 
 def download_media(bg_url, dest_path):
-    req = urllib.request.Request(bg_url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=90) as resp:
-        data = resp.read()
-    with open(dest_path, "wb") as f:
-        f.write(data)
+    urls = [bg_url]
+    m_id = re.search(r"[?&]id=([A-Za-z0-9_-]+)", bg_url)
+    if m_id and "drive.google.com" in bg_url:
+        fid = m_id.group(1)
+        urls = [
+            f"https://drive.usercontent.google.com/download?id={fid}&export=download&confirm=t",
+            bg_url,
+            f"https://drive.google.com/uc?export=download&confirm=t&id={fid}",
+        ]
+    last_err = None
+    for attempt in range(5):
+        target_url = urls[attempt % len(urls)]
+        try:
+            req = urllib.request.Request(
+                target_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                    "Accept": "*/*",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = resp.read()
+            if data and not data[:256].lstrip().lower().startswith((b"<!doctype html", b"<html")):
+                with open(dest_path, "wb") as f:
+                    f.write(data)
+                return
+            last_err = RuntimeError(f"Received HTML interstitial instead of media from {target_url}")
+        except Exception as e:
+            last_err = e
+        wait_s = min(15, 2 * (attempt + 1))
+        print(f"[WARN] download_media attempt {attempt + 1}/5 failed ({last_err}); retrying in {wait_s}s...")
+        time.sleep(wait_s)
+    raise last_err
 
 
 def is_video_file(path):
