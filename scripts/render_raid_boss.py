@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-J.A.R.V.I.S. EAST II — DAILY BOSS RAID BATTLE RENDERER V2.4 (1280x720 HD, 24 FPS)
-Upgrades V2.4 (7-Act Duo Saga, Dual-Video Stitching & Dynamic Hero Pool):
-  - Expanded clip cap to 16.0s (preserves full 9.04s Hela Finale & 10-13s Duo Awaken clips)
+J.A.R.V.I.S. EAST II — DAILY BOSS RAID BATTLE RENDERER V2.5 (1280x720 HD, 24 FPS)
+Upgrades V2.5 (Wanda/Scarlet Witch Chaos Magic & Duo Endgame Tuning):
+- Added WANDA / SCARLET WITCH Chaos Magic dialogue pools & Crimson visual theme (embers, borders, banners)
   - True Dual-Video Cinema Stitching: when --intro-url is an MP4 (e.g. THOR_INTRO / RUNEKING_AWAKEN),
     renders Hero Cinema Intro + Thai Dynamic Subtitles + Flash Cut -> Duo Battlefield + seamless dual-audio concat
   - New Duo Modes: DUO20_AWAKEN, DUO20, DUO15_AWAKEN, DUO15 with Dynamic --hero-name support & 20% HP marker
   - Tuned DEFEATED_CINEMA Victory Banner timing (68% mark) so climax weapon recall & dawn reveal stay unobstructed
+  - Tuned DEFEATED_CINEMA Victory Banner timing (75% mark for >=9.5s clips) so 6 Infinity Stones remain unobstructed
   - Full Zero-Crash backward compatibility with 5-Act solo bosses (ULTRON / SURTUR / DORMAMMU)
 """
 
@@ -56,6 +57,20 @@ DIALOGUE_DUO15 = [
     ("พลังยอดขายจาก {TOP1} จุดชนวนร่างเทพเจ้าสูงสุด!", "สาขาไหนจะปิดบัญชี {BOSS} คว้า LAST HIT เดือนนี้!"),
     ("ขีดจำกัดพังทลาย — คู่เทพสุริยะและอัสนีพร้อมปิดฉาก {BOSS}!", "อีก {REMAIN} เท่านั้น... ใส่ให้สุดหน้าตักวันนี้เลย!"),
     ("ความมืดหยุด East II ไม่ได้แล้ว! {HERO} เบิกเนตรเต็มพลัง!", "ร่วมปิดเป้า 100% ปลดล็อกฉากจบ Endgame + ตั๋วกาชาทั้งเขต!"),
+]
+
+DIALOGUE_DUO20_WANDA = [
+    ("รอยแยกมิติสีแดงเปิดออก! {HERO} พุ่งลงสนามช่วย {TOP1} แล้ว!", "ศึก 2 รุม 1 เริ่มขึ้นแล้ว... เหลือเลือดอีกแค่ {REMAIN}!"),
+    ("พลัง Chaos Magic ปะทุ! {HERO} ผนึกกำลัง J.A.R.V.I.S. ต้าน {BOSS}!", "ดาเมจเมื่อวาน -{DMG} สะเทือนเกราะ... รุมกระหน่ำต่อเลย East II!"),
+    ("สัญญาณยอดขายจาก {TOP1} ฉีกมิติเรียก {HERO} ลงศึกแล้ว!", "เกราะ {BOSS} ร้าวหนักแล้ว... อัดซ้ำให้พังไปข้าง!"),
+    ("{HERO} เปิดวงเวทรูนแดงเคียงข้าง VISION แล้วครับทุกสาขา!", "เหลือเลือดอีก {REMAIN} เท่านั้น... ลุยโค้งสุดท้ายไปด้วยกัน!"),
+]
+
+DIALOGUE_DUO15_WANDA = [
+    ("ปลุกพลังร่างเทพคู่! WHITE VISION + {HERO} ตื่นเต็มพิกัด!", "เหลืออีกแค่ {REMAIN} ปิดเกมรับตั๋วกาชาทั้งเขต East II!"),
+    ("พลังยอดขายจาก {TOP1} จุดชนวนเวท {HERO} เต็มกำลัง!", "สาขาไหนจะปิดบัญชี {BOSS} คว้า LAST HIT เดือนนี้!"),
+    ("ขีดจำกัดพังทลาย — คู่พลังลำแสงสุริยะและเวทแดงพร้อมปิดฉาก {BOSS}!", "อีก {REMAIN} เท่านั้น... ใส่ให้สุดหน้าตักวันนี้เลย!"),
+    ("ไม่มีใครหยุด East II ได้แล้ว! {HERO} ปลดปล่อยพลังเต็มรูปแบบ!", "ร่วมปิดเป้า 100% ปลดล็อกฉากจบ Endgame + ตั๋วกาชาทั้งเขต!"),
 ]
 
 
@@ -299,10 +314,11 @@ def has_audio_stream(video_path):
 
 
 def pick_dialogue(pool_kind, top3_str, damage, new_hp, boss_name, hero_short="THOR"):
+    is_wanda = ("WANDA" in str(hero_short).upper()) or ("SCARLET" in str(hero_short).upper())
     if pool_kind == "DUO15":
-        pool = DIALOGUE_DUO15
+        pool = DIALOGUE_DUO15_WANDA if is_wanda else DIALOGUE_DUO15
     elif pool_kind == "DUO20":
-        pool = DIALOGUE_DUO20
+        pool = DIALOGUE_DUO20_WANDA if is_wanda else DIALOGUE_DUO20
     elif pool_kind == "VISION15":
         pool = DIALOGUE_VISION15
     else:
@@ -384,6 +400,7 @@ def main():
     if not raw_hero:
         raw_hero = "RUNE KING THOR" if is_duo15 else ("THOR • GOD OF THUNDER" if is_duo20 else "")
     hero_short = short_label(raw_hero, "RUNE KING THOR" if is_duo15 else "THOR")
+    is_wanda_hero = ("WANDA" in raw_hero.upper()) or ("SCARLET" in raw_hero.upper())
 
     has_intro_arg = bool((args.intro_url or "").strip())
     want_static_intro = media_mode in ("VISION25_INTRO", "VISION15_INTRO") and has_intro_arg
@@ -492,7 +509,11 @@ def main():
             espd = rng_global.uniform(45, 140)
             ewob = rng_global.uniform(0, math.tau)
             esz = rng_global.randint(2, 5 if (is_cracked or is_critical) else 4)
-            if is_vision15 or is_duo15:
+            if is_duo15 and is_wanda_hero:
+                ecol = rng_global.choice([(239, 68, 68), (244, 63, 94), (56, 189, 248), (255, 255, 255)])
+            elif is_duo20 and is_wanda_hero:
+                ecol = rng_global.choice([(239, 68, 68), (244, 63, 94), (250, 204, 21)])
+            elif is_vision15 or is_duo15:
                 ecol = rng_global.choice([(255, 255, 255), (250, 204, 21), (56, 189, 248), (224, 242, 254)])
             elif is_duo20:
                 ecol = rng_global.choice([(56, 189, 248), (250, 204, 21), (224, 242, 254)])
@@ -538,7 +559,10 @@ def main():
                 tw_it, _, _ = measure_text(d_in, in_badge_title, f_badge)
                 tw_is, _, _ = measure_text(d_in, in_badge_sub, f_micro)
                 it_w = max(tw_it, tw_is) + 56
-                accent_top = (250, 204, 21, 245) if is_duo15_awaken else (56, 189, 248, 245)
+                if is_wanda_hero:
+                    accent_top = (239, 68, 68, 245) if is_duo15_awaken else (244, 63, 94, 245)
+                else:
+                    accent_top = (250, 204, 21, 245) if is_duo15_awaken else (56, 189, 248, 245)
                 draw_chamfer_box(d_in, 34, 18, 34 + it_w, 72, cut=12, fill=(8, 13, 28, 218), outline=accent_top, width=2, glow_color=(accent_top[0], accent_top[1], accent_top[2], 70))
                 d_in.rectangle((46, 26, 52, 64), fill=accent_top)
                 draw_text_outline(d_in, (62, 32), in_badge_sub, f_micro, fill=(125, 211, 252, 255), stroke=2, anchor="lm")
@@ -560,8 +584,8 @@ def main():
                     sub_out = max(0.0, min(1.0, (sub_end - t_in) / 0.35))
                     sub_a = min(sub_in, sub_out)
                     spk = f"J.A.R.V.I.S. // {hero_short} OVERDRIVE" if is_duo15_awaken else f"J.A.R.V.I.S. // ALLY DETECTED: {hero_short}"
-                    acc_rgb = (255, 255, 255) if is_duo15_awaken else (56, 189, 248)
-                    l2_rgb = (254, 240, 138) if is_duo15_awaken else (250, 204, 21)
+                    acc_rgb = (244, 63, 94) if is_wanda_hero else ((255, 255, 255) if is_duo15_awaken else (56, 189, 248))
+                    l2_rgb = (254, 240, 138) if (is_wanda_hero or is_duo15_awaken) else (250, 204, 21)
                     draw_movie_subtitle(d_in, d1_text, d2_text, spk, args.font_bold, f_micro, acc_rgb, l2_rgb, sub_a)
 
                 comp_in = Image.alpha_composite(in_frame, in_ov).convert("RGB")
@@ -705,7 +729,7 @@ def main():
             ghost_end = ghost_start + 1.25
             dmg_start = cinema_end + 0.35
             dmg_end = dmg_start + 1.65
-            vic_start = max(3.2, battle_duration_sec * 0.68)
+            vic_start = max(3.2, battle_duration_sec * (0.75 if battle_duration_sec >= 9.5 else 0.68))
             ban_start, ban_end = -1.0, -1.0
             preview_idx = max(0, battle_frames - 8)
         else:
@@ -807,10 +831,10 @@ def main():
                 sub_a = min(sub_in, sub_out)
                 if is_duo15_awaken:
                     spk = f"J.A.R.V.I.S. // WHITE VISION + {hero_short}"
-                    acc_rgb, l2_rgb = (255, 255, 255), (254, 240, 138)
+                    acc_rgb, l2_rgb = ((244, 63, 94), (254, 240, 138)) if is_wanda_hero else ((255, 255, 255), (254, 240, 138))
                 elif is_duo20_awaken:
                     spk = f"J.A.R.V.I.S. // ALLY REINFORCEMENT: {hero_short}"
-                    acc_rgb, l2_rgb = (56, 189, 248), (250, 204, 21)
+                    acc_rgb, l2_rgb = ((244, 63, 94), (250, 204, 21)) if is_wanda_hero else ((56, 189, 248), (250, 204, 21))
                 elif is_awaken15_cinema:
                     spk = "J.A.R.V.I.S. // WHITE VISION OVERDRIVE"
                     acc_rgb, l2_rgb = (255, 255, 255), (254, 240, 138)
@@ -908,7 +932,7 @@ def main():
                 pop_y = int(240 - ease_out_cubic(ip) * 60)
                 dmg_alpha = int(255 * (1.0 if ip < 0.72 else max(0.0, 1.0 - (ip - 0.72) / 0.28)))
                 if is_defeated_cinema:
-                    title_txt, title_col = "FINAL EXECUTION BLOW!", (254, 240, 138, dmg_alpha)
+                    title_txt, title_col = (f"DUO FINAL EXECUTION • {hero_short}!" if raw_hero else "FINAL EXECUTION BLOW!"), (254, 240, 138, dmg_alpha)
                 elif is_duo15:
                     title_txt, title_col = f"DUAL GOD OVERDRIVE • {hero_short}!", (255, 255, 255, dmg_alpha)
                 elif is_duo20:
@@ -1000,8 +1024,21 @@ def main():
                         cw_box = max(500, min(980, tw_c + 150))
                         wx0, wx1 = int((W - cw_box) / 2), int((W + cw_box) / 2)
                         wy0, wy1 = 80, 134
-                        ban_fill = (14, 34, 68, int(ba * 0.90)) if is_duo20 else ((52, 28, 8, int(ba * 0.90)) if is_duo15 else (95, 14, 24, int(ba * 0.88)))
-                        ban_out = (56, 189, 248, ba) if is_duo20 else ((250, 204, 21, ba) if is_duo15 else (251, 113, 133, ba))
+                        if is_duo15 and is_wanda_hero:
+                            ban_fill = (60, 10, 22, int(ba * 0.92))
+                            ban_out = (251, 113, 133, ba)
+                        elif is_duo20 and is_wanda_hero:
+                            ban_fill = (68, 12, 24, int(ba * 0.90))
+                            ban_out = (244, 63, 94, ba)
+                        elif is_duo20:
+                            ban_fill = (14, 34, 68, int(ba * 0.90))
+                            ban_out = (56, 189, 248, ba)
+                        elif is_duo15:
+                            ban_fill = (52, 28, 8, int(ba * 0.90))
+                            ban_out = (250, 204, 21, ba)
+                        else:
+                            ban_fill = (95, 14, 24, int(ba * 0.88))
+                            ban_out = (251, 113, 133, ba)
                         draw_chamfer_box(
                             d, wx0, wy0, wx1, wy1, cut=14,
                             fill=ban_fill, outline=ban_out, width=3,
@@ -1031,7 +1068,7 @@ def main():
 
             # --- TOP HEADER BADGES ---
             if is_defeated_cinema:
-                sub_label = "FINAL ACT • ENDGAME EXECUTION"
+                sub_label = f"FINAL ACT • DUO ENDGAME ({hero_short})" if raw_hero else "FINAL ACT • ENDGAME EXECUTION"
             elif is_duo15_awaken:
                 sub_label = f"ACT 3 • DUAL GODS ({hero_short})"
             elif is_duo20_awaken:
@@ -1091,11 +1128,17 @@ def main():
 
                 if is_duo15:
                     bar_col = (239, 68, 68, 255)
-                    border_col = (255, 255, 255, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
+                    if is_wanda_hero:
+                        border_col = (239, 68, 68, 255) if int(t * 8) % 2 == 0 else (255, 255, 255, 255)
+                    else:
+                        border_col = (255, 255, 255, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
                     phase_tag = "DUAL GODS • <15%"
                 elif is_duo20:
                     bar_col = (239, 68, 68, 255)
-                    border_col = (56, 189, 248, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
+                    if is_wanda_hero:
+                        border_col = (244, 63, 94, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
+                    else:
+                        border_col = (56, 189, 248, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
                     phase_tag = f"DUO STRIKE • <20%"
                 elif cur_ratio < 0.15:
                     bar_col = (239, 68, 68, 255)
@@ -1306,3 +1349,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
