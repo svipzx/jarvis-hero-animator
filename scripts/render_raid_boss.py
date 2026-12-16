@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-J.A.R.V.I.S. EAST II — DAILY BOSS RAID BATTLE RENDERER V2.6 (1280x720 HD, 24 FPS)
-Upgrades V2.5 (Wanda/Scarlet Witch Chaos Magic & Duo Endgame Tuning):
-- Added WANDA / SCARLET WITCH Chaos Magic dialogue pools & Crimson visual theme (embers, borders, banners)
-  - True Dual-Video Cinema Stitching: when --intro-url is an MP4 (e.g. THOR_INTRO / RUNEKING_AWAKEN),
-    renders Hero Cinema Intro + Thai Dynamic Subtitles + Flash Cut -> Duo Battlefield + seamless dual-audio concat
-  - New Duo Modes: DUO20_AWAKEN, DUO20, DUO15_AWAKEN, DUO15 with Dynamic --hero-name support & 20% HP marker
-  - Tuned DEFEATED_CINEMA Victory Banner timing (68% mark) so climax weapon recall & dawn reveal stay unobstructed
-  - Tuned DEFEATED_CINEMA Victory Banner timing (75% mark for >=9.5s clips) so 6 Infinity Stones remain unobstructed
-  - Full Zero-Crash backward compatibility with 5-Act solo bosses (ULTRON / SURTUR / DORMAMMU)
-  - Hardened download_media with 5x retry/backoff and drive.usercontent.google.com direct-download fallback against Google Drive HTTP 503
+J.A.R.V.I.S. EAST II — DAILY BOSS RAID BATTLE RENDERER V3.0 (1280x720 HD, 24 FPS)
+Upgrades V3.0 (Slim Glass HUD, Climax Preservation & Endgame End-Card):
+- Slim Glass HUD: compact translucent 114px bottom HP panel & sleek top badges, higher damage popup to keep combat clear
+- Endgame DEFEATED_CINEMA: HUD fades out after HP reaches 0% (~6.2s) leaving climax unobstructed, followed by +2.5s blurred slow-zoom End-Card with BOSS SLAIN / LAST HIT HERO + padded audio
+- Dynamic Cue Sync for 8s Dual-Video Act 3 (DUO15_AWAKEN) & Act 2 (DUO20_AWAKEN) so awakening banner & damage match actual White Vision / Duo clash timing
+- Updated pacing labels & HP bar markers to 50% / 75% / 85% / 100% (50% / 25% / 15% HP remaining) & improved 5s preview thumbnail frame (54% mark)
+- Preserved 5x HTTP 503 download retry backoff & full multi-channel audio master pipeline
 """
 
 import argparse
@@ -23,7 +20,7 @@ import subprocess
 import tempfile
 import time
 import urllib.request
-from PIL import Image, ImageDraw, ImageFont, ImageEnhance
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 W, H = 1280, 720
 FPS = 24
@@ -31,6 +28,8 @@ BATTLE_DURATION = 5.0
 BATTLE_FRAMES = int(FPS * BATTLE_DURATION)
 INTRO_DURATION = 2.2
 INTRO_FRAMES = int(FPS * INTRO_DURATION)
+ENDCARD_DURATION = 2.5
+ENDCARD_FRAMES = int(FPS * ENDCARD_DURATION)
 
 DIALOGUE_VISION25 = [
     ("รับสัญญาณพลังสูงสุดจาก {TOP1} แล้วครับ", "J.A.R.V.I.S. เข้าสู่สนามรบ... เริ่มการโจมตี!"),
@@ -445,17 +444,17 @@ def main():
     new_hp_ratio = new_hp / max_hp
     done_pct = min(999.9, ((max_hp - new_hp) / max_hp) * 100.0)
     is_cracked = (not is_defeated and new_hp_ratio <= 0.50)
-    is_critical = (not is_defeated and new_hp_ratio < 0.25)
+    is_critical = (not is_defeated and new_hp_ratio <= 0.25)
     top1_branch = extract_top1_branch(args.top3)
 
-    f_micro = load_font(args.font_bold, 13)
-    f_badge = load_font(args.font_bold, 22)
-    f_dmg_big = load_font(args.font_bold, 72)
-    f_crit = load_font(args.font_bold, 28)
-    f_counter = load_font(args.font_bold, 30)
-    f_hp_main = load_font(args.font_bold, 27)
-    f_hp_sub = load_font(args.font_reg, 20)
-    f_top3 = load_font(args.font_bold, 21)
+    f_micro = load_font(args.font_bold, 12)
+    f_badge = load_font(args.font_bold, 20)
+    f_dmg_big = load_font(args.font_bold, 60)
+    f_crit = load_font(args.font_bold, 25)
+    f_counter = load_font(args.font_bold, 26)
+    f_hp_main = load_font(args.font_bold, 22)
+    f_hp_sub = load_font(args.font_reg, 17)
+    f_top3 = load_font(args.font_bold, 18)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         bg_path = os.path.join(tmpdir, "bg_src")
@@ -594,19 +593,19 @@ def main():
                     accent_top = (239, 68, 68, 245) if is_duo15_awaken else (244, 63, 94, 245)
                 else:
                     accent_top = (250, 204, 21, 245) if is_duo15_awaken else (56, 189, 248, 245)
-                draw_chamfer_box(d_in, 34, 18, 34 + it_w, 72, cut=12, fill=(8, 13, 28, 218), outline=accent_top, width=2, glow_color=(accent_top[0], accent_top[1], accent_top[2], 70))
-                d_in.rectangle((46, 26, 52, 64), fill=accent_top)
-                draw_text_outline(d_in, (62, 32), in_badge_sub, f_micro, fill=(125, 211, 252, 255), stroke=2, anchor="lm")
-                draw_text_outline(d_in, (62, 54), in_badge_title, f_badge, fill=(254, 240, 138, 255), stroke=2, anchor="lm")
+                draw_chamfer_box(d_in, 34, 16, 34 + it_w, 62, cut=10, fill=(8, 13, 28, 178), outline=accent_top, width=2, glow_color=(accent_top[0], accent_top[1], accent_top[2], 55))
+                d_in.rectangle((44, 23, 49, 55), fill=accent_top)
+                draw_text_outline(d_in, (58, 28), in_badge_sub, f_micro, fill=(125, 211, 252, 255), stroke=2, anchor="lm")
+                draw_text_outline(d_in, (58, 46), in_badge_title, f_badge, fill=(254, 240, 138, 255), stroke=2, anchor="lm")
 
                 tr_txt = f"EAST II  •  {args.day_label}"
                 tw_r, _, _ = measure_text(d_in, tr_txt, f_badge)
                 tr_w = tw_r + 64
                 tr_x0 = W - 34 - tr_w
-                draw_chamfer_box(d_in, tr_x0, 18, W - 34, 72, cut=12, fill=(8, 13, 28, 218), outline=(56, 189, 248, 240), width=2, glow_color=(56, 189, 248, 65))
+                draw_chamfer_box(d_in, tr_x0, 16, W - 34, 62, cut=10, fill=(8, 13, 28, 178), outline=(56, 189, 248, 220), width=2, glow_color=(56, 189, 248, 55))
                 dot_a = int(145 + 110 * math.sin(t_in * 9.0))
-                d_in.ellipse((tr_x0 + 18, 39, tr_x0 + 30, 51), fill=(239, 68, 68, dot_a), outline=(254, 202, 202, dot_a), width=2)
-                draw_text_outline(d_in, (tr_x0 + 40, 45), tr_txt, f_badge, fill=(224, 242, 254, 255), stroke=2, anchor="lm")
+                d_in.ellipse((tr_x0 + 16, 34, tr_x0 + 26, 44), fill=(239, 68, 68, dot_a), outline=(254, 202, 202, dot_a), width=2)
+                draw_text_outline(d_in, (tr_x0 + 36, 39), tr_txt, f_badge, fill=(224, 242, 254, 255), stroke=2, anchor="lm")
 
                 sub_start = 0.45
                 sub_end = max(sub_start + 0.8, intro_offset_sec - 0.35)
@@ -727,16 +726,30 @@ def main():
 
         # --- TIMING SCHEDULE (ADAPTIVE FOR DUAL-VIDEO DUO, PURE CINEMA, AND 5S COMBAT) ---
         show_battle_subtitles = False
-        if is_duo_awaken and (has_video_intro or has_static_intro):
-            cinema_end = 0.45
-            hp_start = 1.15
-            hp_end = 2.45
-            ghost_start = 1.50
-            ghost_end = 2.80
-            dmg_start = 1.05
-            dmg_end = 2.75
-            ban_start = 2.65
-            ban_end = min(battle_duration_sec - 0.10, 4.45)
+        hud_fade_out_start = 999.0
+        want_endcard = False
+        if is_duo15_awaken and (has_video_intro or has_static_intro) and battle_duration_sec >= 7.0:
+            cinema_end = 4.55
+            hp_start = 4.95
+            hp_end = 6.35
+            ghost_start = 5.25
+            ghost_end = 6.65
+            dmg_start = 4.85
+            dmg_end = 6.75
+            ban_start = 3.35
+            ban_end = min(battle_duration_sec - 0.15, 5.45)
+            vic_start = 999.0
+            preview_idx = min(battle_frames - 6, int(battle_frames * 0.78))
+        elif is_duo20_awaken and (has_video_intro or has_static_intro) and battle_duration_sec >= 7.0:
+            cinema_end = 2.60
+            hp_start = 3.10
+            hp_end = 4.45
+            ghost_start = 3.45
+            ghost_end = 4.80
+            dmg_start = 3.00
+            dmg_end = 4.85
+            ban_start = 2.35
+            ban_end = min(battle_duration_sec - 0.15, 4.45)
             vic_start = 999.0
             preview_idx = min(battle_frames - 6, int(battle_frames * 0.72))
         elif is_cinema_awaken or is_duo_awaken:
@@ -754,13 +767,15 @@ def main():
             preview_idx = min(battle_frames - 4, int(battle_frames * 0.74))
         elif is_defeated_cinema:
             cinema_end = max(1.8, battle_duration_sec * 0.34)
-            hp_start = cinema_end + 0.45
-            hp_end = hp_start + 1.25
-            ghost_start = hp_start + 0.30
-            ghost_end = ghost_start + 1.25
-            dmg_start = cinema_end + 0.35
-            dmg_end = dmg_start + 1.65
-            vic_start = max(3.2, battle_duration_sec * (0.75 if battle_duration_sec >= 9.5 else 0.68))
+            hp_start = cinema_end + 0.35
+            hp_end = hp_start + 1.15
+            ghost_start = hp_start + 0.25
+            ghost_end = ghost_start + 1.15
+            dmg_start = cinema_end + 0.25
+            dmg_end = dmg_start + 1.50
+            hud_fade_out_start = hp_end + 0.90
+            vic_start = 999.0
+            want_endcard = True
             ban_start, ban_end = -1.0, -1.0
             preview_idx = max(0, battle_frames - 8)
         else:
@@ -770,7 +785,7 @@ def main():
             dmg_start, dmg_end = (1.60, 3.10) if (is_vision_mode and is_video_bg) else (1.00, 2.30)
             ban_start, ban_end = 2.30, 3.60
             vic_start = 2.30
-            preview_idx = max(0, battle_frames - 8)
+            preview_idx = int(battle_frames * 0.54) if is_video_bg else max(0, battle_frames - 8)
 
         # --- PHASE 2: BATTLE / PURE CINEMA FRAME RENDERING ---
         for idx in range(battle_frames):
@@ -824,7 +839,9 @@ def main():
             d = ImageDraw.Draw(ov)
 
             if is_pure_cinema:
-                hud_alpha = max(0.0, min(1.0, (t - cinema_end) / 0.42))
+                fade_in = max(0.0, min(1.0, (t - cinema_end) / 0.42))
+                fade_out = 1.0 if t < hud_fade_out_start else max(0.0, 1.0 - (t - hud_fade_out_start) / 0.45)
+                hud_alpha = fade_in * fade_out
             else:
                 hud_alpha = 1.0
 
@@ -842,14 +859,14 @@ def main():
                     crit_a = int(55 + 50 * math.sin(t * 8.0))
                     d.rectangle((0, 0, W, H), outline=(239, 68, 68, crit_a), width=16)
 
-            top_grad_h = 95 if is_pure_cinema else 110
-            top_grad_a = 155 if is_pure_cinema else 185
+            top_grad_h = 78 if is_pure_cinema else 88
+            top_grad_a = 125 if is_pure_cinema else 145
             for y_i in range(0, top_grad_h):
                 a = int(top_grad_a * (1.0 - y_i / float(top_grad_h)))
                 d.line([(0, y_i), (W, y_i)], fill=(4, 8, 20, a))
 
-            bot_grad_h = 150 if (is_pure_cinema and hud_alpha < 0.05) else 220
-            bot_grad_a = 165 if (is_pure_cinema and hud_alpha < 0.05) else 235
+            bot_grad_h = 110 if (is_pure_cinema and hud_alpha < 0.05) else 152
+            bot_grad_a = 120 if (is_pure_cinema and hud_alpha < 0.05) else 175
             for y_i in range(H - bot_grad_h, H):
                 a = int(bot_grad_a * ((y_i - (H - bot_grad_h)) / float(bot_grad_h)))
                 d.line([(0, y_i), (W, y_i)], fill=(4, 8, 20, a))
@@ -960,7 +977,7 @@ def main():
                         draw_text_outline(d, (W // 2, pop_y + 10), dmg_txt, f_dmg_big, fill=(250, 204, 21, dmg_alpha), outline=(127, 29, 29, dmg_alpha), stroke=6, anchor="mm")
             elif is_video_bg and (dmg_start <= t <= dmg_end):
                 ip = (t - dmg_start) / max(0.1, (dmg_end - dmg_start))
-                pop_y = int(240 - ease_out_cubic(ip) * 60)
+                pop_y = int(175 - ease_out_cubic(ip) * 42)
                 dmg_alpha = int(255 * (1.0 if ip < 0.72 else max(0.0, 1.0 - (ip - 0.72) / 0.28)))
                 if is_defeated_cinema:
                     title_txt, title_col = (f"DUO FINAL EXECUTION • {hero_short}!" if raw_hero else "FINAL EXECUTION BLOW!"), (254, 240, 138, dmg_alpha)
@@ -973,8 +990,8 @@ def main():
                 else:
                     title_txt, title_col = "VISION COSMIC STRIKE!", (56, 189, 248, dmg_alpha)
                 f_title_pop = fit_font(d, title_txt, args.font_bold, W - 180, start_size=28, min_size=20)
-                draw_text_outline(d, (W // 2, pop_y - 46), title_txt, f_title_pop, fill=title_col, outline=(0, 0, 0, dmg_alpha), stroke=4, anchor="mm")
-                draw_text_outline(d, (W // 2, pop_y + 10), dmg_txt, f_dmg_big, fill=(250, 204, 21, dmg_alpha), outline=(127, 29, 29, dmg_alpha), stroke=6, anchor="mm")
+                draw_text_outline(d, (W // 2, pop_y - 38), title_txt, f_title_pop, fill=title_col, outline=(0, 0, 0, dmg_alpha), stroke=4, anchor="mm")
+                draw_text_outline(d, (W // 2, pop_y + 12), dmg_txt, f_dmg_big, fill=(250, 204, 21, dmg_alpha), outline=(127, 29, 29, dmg_alpha), stroke=6, anchor="mm")
 
             # --- COUNTER BANNER OR VICTORY BANNER ---
             if is_defeated_cinema and t >= vic_start:
@@ -1036,17 +1053,17 @@ def main():
                         elif is_duo15:
                             counter_msg = "DUAL GODS OVERDRIVE • CHASE LAST HIT!"
                         elif is_duo20:
-                            counter_msg = f"DUO ASSAULT • {hero_short} + VISION (<20%)!"
+                            counter_msg = f"DUO ASSAULT • {hero_short} + VISION (75%+)!"
                         elif is_awaken15_cinema:
                             counter_msg = "WHITE VISION OVERDRIVE • CHASE LAST HIT!"
                         elif is_awaken25_cinema:
                             counter_msg = "ACT 1: VISION ENTERED THE BATTLE!"
-                        elif new_hp_ratio < 0.15:
+                        elif new_hp_ratio <= 0.15:
                             counter_msg = "WHITE VISION AWAKENED • BOSS CRITICAL!"
-                        elif new_hp_ratio < 0.25:
-                            counter_msg = "WARNING: BOSS COUNTER • HP < 25%!"
+                        elif new_hp_ratio <= 0.25:
+                            counter_msg = "WARNING: BOSS COUNTER • 75%+ CRITICAL!"
                         elif new_hp_ratio <= 0.50:
-                            counter_msg = "WARNING: ARMOR CRACKED • COUNTER!"
+                            counter_msg = "WARNING: ARMOR CRACKED • 50%+ COUNTER!"
                         else:
                             counter_msg = args.counter_msg
 
@@ -1105,36 +1122,36 @@ def main():
             elif is_duo20_awaken:
                 sub_label = f"ACT 2 • DUO REINFORCEMENT ({hero_short})"
             elif is_duo15:
-                sub_label = f"DUAL GODS OVERDRIVE • <15%"
+                sub_label = "ACT 3 • DUAL OVERDRIVE (85%+)"
             elif is_duo20:
-                sub_label = f"DUO ASSAULT ({hero_short}) • <20%"
+                sub_label = f"ACT 2 • DUO ASSAULT ({hero_short}) • 75%+"
             elif is_awaken15_cinema:
                 sub_label = "ACT 2 • WHITE VISION AWAKENING"
             elif is_awaken25_cinema:
                 sub_label = "ACT 1 • REINFORCEMENT ARRIVED"
             elif is_vision15:
-                sub_label = "AWAKENED WHITE VISION • <15%"
+                sub_label = "AWAKENED WHITE VISION • 85%+"
             elif is_vision25:
-                sub_label = "FINAL PHASE • VISION STRIKE (<25%)"
+                sub_label = "PHASE 2 • VISION STRIKE (50%+)"
             else:
                 sub_label = "GUILD BOSS RAID"
 
             tw_b, _, _ = measure_text(d, args.boss_name, f_badge)
             tw_m, _, _ = measure_text(d, sub_label, f_micro)
             tl_w = max(tw_b, tw_m) + 56
-            draw_chamfer_box(d, 34, 18, 34 + tl_w, 72, cut=12, fill=(8, 13, 28, 215), outline=(250, 204, 21, 240), width=2, glow_color=(250, 204, 21, 65))
-            d.rectangle((46, 26, 52, 64), fill=(250, 204, 21, 255))
-            draw_text_outline(d, (62, 32), sub_label, f_micro, fill=(56, 189, 248, 255), stroke=2, anchor="lm")
-            draw_text_outline(d, (62, 54), args.boss_name, f_badge, fill=(254, 240, 138, 255), stroke=2, anchor="lm")
+            draw_chamfer_box(d, 34, 16, 34 + tl_w, 62, cut=10, fill=(8, 13, 28, 178), outline=(250, 204, 21, 230), width=2, glow_color=(250, 204, 21, 55))
+            d.rectangle((44, 23, 49, 55), fill=(250, 204, 21, 255))
+            draw_text_outline(d, (58, 28), sub_label, f_micro, fill=(56, 189, 248, 255), stroke=2, anchor="lm")
+            draw_text_outline(d, (58, 46), args.boss_name, f_badge, fill=(254, 240, 138, 255), stroke=2, anchor="lm")
 
             tr_txt = f"EAST II  •  {args.day_label}"
             tw_r, _, _ = measure_text(d, tr_txt, f_badge)
             tr_w = tw_r + 64
             tr_x0 = W - 34 - tr_w
-            draw_chamfer_box(d, tr_x0, 18, W - 34, 72, cut=12, fill=(8, 13, 28, 215), outline=(56, 189, 248, 240), width=2, glow_color=(56, 189, 248, 65))
+            draw_chamfer_box(d, tr_x0, 16, W - 34, 62, cut=10, fill=(8, 13, 28, 178), outline=(56, 189, 248, 220), width=2, glow_color=(56, 189, 248, 55))
             dot_a = int(145 + 110 * math.sin(t * 9.0))
-            d.ellipse((tr_x0 + 18, 39, tr_x0 + 30, 51), fill=(239, 68, 68, dot_a), outline=(254, 202, 202, dot_a), width=2)
-            draw_text_outline(d, (tr_x0 + 40, 45), tr_txt, f_badge, fill=(224, 242, 254, 255), stroke=2, anchor="lm")
+            d.ellipse((tr_x0 + 16, 34, tr_x0 + 26, 44), fill=(239, 68, 68, dot_a), outline=(254, 202, 202, dot_a), width=2)
+            draw_text_outline(d, (tr_x0 + 36, 39), tr_txt, f_badge, fill=(224, 242, 254, 255), stroke=2, anchor="lm")
 
             # --- BOTTOM BOSS HP PANEL ---
             if hud_alpha > 0.01:
@@ -1163,22 +1180,22 @@ def main():
                         border_col = (239, 68, 68, 255) if int(t * 8) % 2 == 0 else (255, 255, 255, 255)
                     else:
                         border_col = (255, 255, 255, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
-                    phase_tag = "DUAL GODS • <15%"
+                    phase_tag = "DUAL GODS • ≤15%"
                 elif is_duo20:
                     bar_col = (239, 68, 68, 255)
                     if is_wanda_hero:
                         border_col = (244, 63, 94, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
                     else:
                         border_col = (56, 189, 248, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
-                    phase_tag = f"DUO STRIKE • <20%"
+                    phase_tag = "DUO STRIKE • ≤25%"
                 elif cur_ratio < 0.15:
                     bar_col = (239, 68, 68, 255)
                     border_col = (255, 255, 255, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
-                    phase_tag = "WHITE VISION • <15%"
+                    phase_tag = "WHITE VISION • ≤15%"
                 elif cur_ratio < 0.25:
                     bar_col = (239, 68, 68, 255)
                     border_col = (248, 113, 113, 255) if int(t * 8) % 2 == 0 else (250, 204, 21, 255)
-                    phase_tag = "VISION STRIKE • <25%"
+                    phase_tag = "VISION STRIKE • ≤50%"
                 elif cur_ratio <= 0.50:
                     bar_col = (249, 115, 22, 255)
                     border_col = (251, 191, 36, 255)
@@ -1195,18 +1212,18 @@ def main():
                 hud_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0)) if use_sub_layer else ov
                 dh = ImageDraw.Draw(hud_layer) if use_sub_layer else d
 
-                panel_x0, panel_y0, panel_x1, panel_y1 = 44, 526, W - 44, 696
-                draw_chamfer_box(dh, panel_x0, panel_y0, panel_x1, panel_y1, cut=16, fill=(7, 11, 24, 232), outline=border_col, width=3, glow_color=(border_col[0], border_col[1], border_col[2], 70))
+                panel_x0, panel_y0, panel_x1, panel_y1 = 44, 592, W - 44, 706
+                draw_chamfer_box(dh, panel_x0, panel_y0, panel_x1, panel_y1, cut=14, fill=(7, 11, 24, 162), outline=border_col, width=2, glow_color=(border_col[0], border_col[1], border_col[2], 55))
 
                 hp_left_txt = f"BOSS HP: {fmt_baht(cur_hp)} / {fmt_baht(max_hp)} บ."
-                draw_text_outline(dh, (panel_x0 + 24, panel_y0 + 28), hp_left_txt, f_hp_main, fill=(255, 255, 255, 255), stroke=3, anchor="lm")
+                draw_text_outline(dh, (panel_x0 + 24, panel_y0 + 21), hp_left_txt, f_hp_main, fill=(255, 255, 255, 255), stroke=3, anchor="lm")
 
                 dmg_badge_txt = f"ดาเมจเมื่อวาน -{fmt_baht(damage)} บ.  |  คืบหน้า {done_pct:.1f}%"
-                draw_text_outline(dh, (panel_x1 - 24, panel_y0 + 28), dmg_badge_txt, f_hp_sub, fill=(250, 204, 21, 255), stroke=2, anchor="rm")
+                draw_text_outline(dh, (panel_x1 - 24, panel_y0 + 21), dmg_badge_txt, f_hp_sub, fill=(250, 204, 21, 255), stroke=2, anchor="rm")
 
-                bx0, by0, bx1, by1 = panel_x0 + 24, panel_y0 + 54, panel_x1 - 24, panel_y0 + 96
+                bx0, by0, bx1, by1 = panel_x0 + 24, panel_y0 + 42, panel_x1 - 24, panel_y0 + 72
                 bw = bx1 - bx0
-                dh.rounded_rectangle((bx0, by0, bx1, by1), radius=8, fill=(20, 26, 44, 255), outline=(148, 163, 184, 190), width=2)
+                dh.rounded_rectangle((bx0, by0, bx1, by1), radius=8, fill=(15, 22, 38, 210), outline=(148, 163, 184, 180), width=2)
 
                 if ghost_ratio > 0.002:
                     gx1 = bx0 + max(14, int(bw * ghost_ratio))
@@ -1224,9 +1241,13 @@ def main():
                     else:
                         dh.line([(sx, by0 + 3), (sx, by1 - 3)], fill=(10, 15, 30, 150), width=2)
 
-                markers = [(0.25, (250, 204, 21, 240)), (0.15, (255, 255, 255, 245))]
-                if is_duo_mode:
-                    markers.append((0.20, (56, 189, 248, 245)))
+                crit_col = (244, 63, 94, 245) if is_wanda_hero else (56, 189, 248, 245)
+                markers = [
+                    (0.50, (250, 204, 21, 240)),
+                    (0.25, crit_col),
+                    (0.20, (249, 115, 22, 220)),
+                    (0.15, (255, 255, 255, 245)),
+                ]
                 for m_pct, m_col in markers:
                     mx = bx0 + int(bw * m_pct)
                     dh.line([(mx, by0 + 1), (mx, by1 - 1)], fill=m_col, width=3)
@@ -1237,9 +1258,9 @@ def main():
                     bar_mid_txt = f"เหลือเลือดอีก {fmt_m(cur_hp)} ({cur_ratio * 100:.1f}%) — ลุยต่อให้บอสแตก! [{phase_tag}]"
                 draw_text_outline(dh, ((bx0 + bx1) // 2, (by0 + by1) // 2), bar_mid_txt, f_hp_sub, fill=(255, 255, 255, 255), stroke=3, anchor="mm")
 
-                draw_chamfer_box(dh, bx0, panel_y0 + 108, bx1, panel_y1 - 14, cut=10, fill=(14, 22, 42, 238), outline=(56, 189, 248, 185), width=2)
+                dh.line([(bx0, panel_y0 + 79), (bx1, panel_y0 + 79)], fill=(56, 189, 248, 70), width=1)
                 top3_line = f"TOP DAMAGE เมื่อวาน:  {args.top3}"
-                draw_text_outline(dh, ((bx0 + bx1) // 2, (panel_y0 + 108 + panel_y1 - 14) // 2), top3_line, f_top3, fill=(125, 211, 252, 255), stroke=2, anchor="mm")
+                draw_text_outline(dh, ((bx0 + bx1) // 2, panel_y0 + 91), top3_line, f_top3, fill=(125, 211, 252, 255), stroke=2, anchor="mm")
 
                 if use_sub_layer:
                     hud_layer = apply_layer_alpha(hud_layer, hud_alpha)
@@ -1249,10 +1270,66 @@ def main():
             comp.save(os.path.join(frames_dir, f"frame_{frame_out_idx:04d}.png"), "PNG")
             if idx == preview_idx:
                 comp.save(args.out_preview, "JPEG", quality=92, optimize=True)
+            if idx == battle_frames - 1:
+                last_raw_rgb = frame_rgb.copy()
             frame_out_idx += 1
 
+        # --- PHASE 3: CINEMATIC END-CARD (+2.5S FOR DEFEATED CINEMA) ---
+        endcard_sec = 0.0
+        if want_endcard:
+            endcard_sec = ENDCARD_DURATION
+            ec_src = last_raw_rgb
+            ec_zoom = ec_src.resize((int(W * 1.08), int(H * 1.08)), Image.Resampling.LANCZOS)
+            ezw, ezh = ec_zoom.size
+            for ec_idx in range(ENDCARD_FRAMES):
+                t_ec = ec_idx / float(FPS)
+                p_ec = t_ec / ENDCARD_DURATION
+                ec_scale = 1.00 + 0.05 * ease_out_cubic(p_ec)
+                ec_w = int(W / ec_scale)
+                ec_h = int(H / ec_scale)
+                ec_x = max(0, min(ezw - ec_w, (ezw - ec_w) // 2))
+                ec_y = max(0, min(ezh - ec_h, (ezh - ec_h) // 2))
+                base_ec = ec_zoom.crop((ec_x, ec_y, ec_x + ec_w, ec_y + ec_h)).resize((W, H), Image.Resampling.BILINEAR)
+                blur_rad = 2.2 * min(1.0, p_ec / 0.35)
+                if blur_rad > 0.1:
+                    base_ec = base_ec.filter(ImageFilter.GaussianBlur(radius=blur_rad))
+                dim_mult = 1.0 - 0.38 * min(1.0, p_ec / 0.35)
+                base_ec = ImageEnhance.Brightness(base_ec).enhance(dim_mult)
+                ec_frame = base_ec.convert("RGBA")
+                ec_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                d_ec = ImageDraw.Draw(ec_ov)
+                for ex0, ey0, espd, ewob, esz, ecol in embers[:28]:
+                    py = (ey0 - (battle_duration_sec + t_ec) * espd * 0.6) % (H - 120) + 60
+                    px = ex0 + math.sin((battle_duration_sec + t_ec) * 3.0 + ewob) * 14
+                    ea = int(160 * (0.5 + 0.5 * math.sin((battle_duration_sec + t_ec) * 5.0 + ewob)))
+                    d_ec.ellipse((px - esz, py - esz, px + esz, py + esz), fill=(250, 204, 21, ea))
+                draw_chamfer_box(d_ec, 34, 16, 34 + tl_w, 62, cut=10, fill=(8, 13, 28, 178), outline=(250, 204, 21, 230), width=2, glow_color=(250, 204, 21, 55))
+                d_ec.rectangle((44, 23, 49, 55), fill=(250, 204, 21, 255))
+                draw_text_outline(d_ec, (58, 28), "FINAL ACT • ENDGAME VICTORY", f_micro, fill=(56, 189, 248, 255), stroke=2, anchor="lm")
+                draw_text_outline(d_ec, (58, 46), args.boss_name, f_badge, fill=(254, 240, 138, 255), stroke=2, anchor="lm")
+                draw_chamfer_box(d_ec, tr_x0, 16, W - 34, 62, cut=10, fill=(8, 13, 28, 178), outline=(56, 189, 248, 220), width=2, glow_color=(56, 189, 248, 55))
+                d_ec.ellipse((tr_x0 + 16, 34, tr_x0 + 26, 44), fill=(239, 68, 68, 240), outline=(254, 202, 202, 240), width=2)
+                draw_text_outline(d_ec, (tr_x0 + 36, 39), tr_txt, f_badge, fill=(224, 242, 254, 255), stroke=2, anchor="lm")
+                card_a = max(0.0, min(1.0, p_ec / 0.30))
+                if card_a > 0.02:
+                    card_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                    dc = ImageDraw.Draw(card_ov)
+                    draw_chamfer_box(dc, 170, 210, W - 170, 445, cut=22, fill=(10, 14, 30, 225), outline=(250, 204, 21, 255), width=3, glow_color=(250, 204, 21, 100))
+                    draw_text_outline(dc, (W // 2, 252), "BOSS SLAIN • 100% MISSION COMPLETE!", f_crit, fill=(56, 189, 248, 255), outline=(0, 0, 0, 255), stroke=4, anchor="mm")
+                    f_lh_ec = fit_font(dc, f"LAST HIT HERO: {top1_branch}", args.font_bold, W - 430, start_size=42, min_size=24)
+                    draw_text_outline(dc, (W // 2, 314), f"LAST HIT HERO: {top1_branch}", f_lh_ec, fill=(250, 204, 21, 255), outline=(120, 53, 15, 255), stroke=6, anchor="mm")
+                    draw_text_outline(dc, (W // 2, 372), "ปลดล็อกรางวัล +1 ตั๋วกาชาทั้งเขต EAST II!", f_counter, fill=(255, 255, 255, 255), outline=(0, 0, 0, 255), stroke=4, anchor="mm")
+                    draw_chamfer_box(dc, 280, 404, W - 280, 434, cut=8, fill=(18, 28, 54, 230), outline=(56, 189, 248, 190), width=1)
+                    draw_text_outline(dc, (W // 2, 419), f"FINAL EXECUTION • 100% TARGET CLEARED ({fmt_baht(max_hp)} บ.)", f_micro, fill=(125, 211, 252, 255), stroke=2, anchor="mm")
+                    card_ov = apply_layer_alpha(card_ov, card_a)
+                    ec_ov = Image.alpha_composite(ec_ov, card_ov)
+                comp_ec = Image.alpha_composite(ec_frame, ec_ov).convert("RGB")
+                comp_ec.save(os.path.join(frames_dir, f"frame_{frame_out_idx:04d}.png"), "PNG")
+                if ec_idx == int(ENDCARD_FRAMES * 0.70):
+                    comp_ec.save(args.out_preview, "JPEG", quality=92, optimize=True)
+                frame_out_idx += 1
         # --- SMART AUDIO MASTER & MP4 ENCODING (SINGLE VIDEO, DUAL VIDEO, HYBRID, FALLBACK) ---
-        total_duration_sec = intro_offset_sec + battle_duration_sec
+        total_duration_sec = intro_offset_sec + battle_duration_sec + endcard_sec
         crf_val = "22" if total_duration_sec > 8.5 else "21"
 
         expr_parts = []
@@ -1318,15 +1395,32 @@ def main():
 
         # Case 1B: Pure single video mode (5s combat, 8-9s Pure Cinema) -> preserve original audio
         if not encoded_ok and src_has_audio and not has_static_intro and not has_video_intro:
-            cmd_src_audio = [
-                "ffmpeg", "-y", "-framerate", str(FPS),
-                "-i", os.path.join(frames_dir, "frame_%04d.png"),
-                "-i", bg_path,
-                "-map", "0:v:0", "-map", "1:a:0",
-                "-c:v", "libx264", "-preset", "fast", "-crf", crf_val,
-                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
-                "-shortest", "-movflags", "+faststart", args.out_mp4,
-            ]
+            if endcard_sec > 0.01:
+                fade_st = max(0.0, battle_duration_sec - 0.65)
+                fc_ec = (
+                    f"[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
+                    f"afade=t=out:st={fade_st:.3f}:d=0.65,apad=whole_dur={total_duration_sec:.3f}[aout]"
+                )
+                cmd_src_audio = [
+                    "ffmpeg", "-y", "-framerate", str(FPS),
+                    "-i", os.path.join(frames_dir, "frame_%04d.png"),
+                    "-i", bg_path,
+                    "-filter_complex", fc_ec,
+                    "-map", "0:v:0", "-map", "[aout]",
+                    "-c:v", "libx264", "-preset", "fast", "-crf", crf_val,
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                    "-t", f"{total_duration_sec:.3f}", "-movflags", "+faststart", args.out_mp4,
+                ]
+            else:
+                cmd_src_audio = [
+                    "ffmpeg", "-y", "-framerate", str(FPS),
+                    "-i", os.path.join(frames_dir, "frame_%04d.png"),
+                    "-i", bg_path,
+                    "-map", "0:v:0", "-map", "1:a:0",
+                    "-c:v", "libx264", "-preset", "fast", "-crf", crf_val,
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                    "-shortest", "-movflags", "+faststart", args.out_mp4,
+                ]
             res_audio = subprocess.run(cmd_src_audio, capture_output=True, text=True)
             if res_audio.returncode == 0:
                 encoded_ok = True
