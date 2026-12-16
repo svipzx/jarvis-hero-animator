@@ -1,0 +1,64 @@
+name: Build Meeting Deck East2 (Project C)
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Unique Job ID from Apps Script"
+        required: true
+        type: string
+      payload_url:
+        description: "Temporary Google Drive JSON payload URL"
+        required: true
+        type: string
+      xlsx_url:
+        description: "Template_Meeting_East2.xlsx Drive URL"
+        required: true
+        type: string
+      pptx_url:
+        description: "Template_Meeting_East2.pptx Drive URL"
+        required: true
+        type: string
+      callback_url:
+        description: "Google Apps Script Web App doPost URL"
+        required: true
+        type: string
+
+jobs:
+  build-deck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install LibreOffice, Poppler, and Thai Fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libreoffice-calc \
+            poppler-utils \
+            fonts-thai-tlwg \
+            fonts-noto-core \
+            fontconfig
+          fc-cache -f
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: |
+          pip install --quiet openpyxl python-pptx Pillow requests
+
+      - name: Run Auto Meeting Deck Engine
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+          PAYLOAD_URL: ${{ github.event.inputs.payload_url }}
+          XLSX_URL: ${{ github.event.inputs.xlsx_url }}
+          PPTX_URL: ${{ github.event.inputs.pptx_url }}
+          CALLBACK_URL: ${{ github.event.inputs.callback_url }}
+          CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
+        run: |
+          python scripts/build_meeting_deck.py
