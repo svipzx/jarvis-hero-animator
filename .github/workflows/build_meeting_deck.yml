@@ -58,7 +58,7 @@ jobs:
           PAYLOAD_URL: ${{ github.event.inputs.payload_url }}
           XLSX_URL: ${{ github.event.inputs.xlsx_url }}
           PPTX_URL: ${{ github.event.inputs.pptx_url }}
-          CALLBACK_URL: ${{ github.event.inputs.callback_url }}
-          CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
+          CALLBACK_URL: ${{ github.event.inputs.callback_url || secrets.GAS_WEBHOOK_URL || secrets.WEBHOOK_URL }}
+          CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET || 'EAST2_HERO_2026_OK' }}
         run: |
           python scripts/build_meeting_deck.py
